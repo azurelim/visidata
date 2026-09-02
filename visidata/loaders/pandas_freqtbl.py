@@ -87,9 +87,6 @@ class PandasFreqTableSheet(PivotSheet):
         self.source.addUndoSelection()
         super().addUndoSelection()
 
-    def updateLargest(self, grouprow):
-        self.largest = max(self.largest, len(grouprow.sourcerows))
-
     def loader(self):
         'Generate frequency table then reverse-sort by length.'
         import pandas as pd
@@ -138,12 +135,14 @@ class PandasFreqTableSheet(PivotSheet):
             vd.fail("no columns to group on")
 
         # add default bonus columns
+        countCol = Column('count', type=int,
+                          getter=lambda col,row: len(row.sourcerows))
+        histCol = HistogramColumn('histogram', type=str, width=self.options.default_width*2, sourceCol=countCol)
         for c in [
-                    Column('count', type=int,
-                           getter=lambda col,row: len(row.sourcerows)),
+                    countCol,
                     Column('percent', type=float,
                            getter=lambda col,row: len(row.sourcerows)*100/df.shape[0]),
-                    HistogramColumn('histogram', type=str, width=self.options.default_width*2)
+                    histCol,
                     ]:
             self.addColumn(c)
 
@@ -157,12 +156,22 @@ class PandasFreqTableSheet(PivotSheet):
             for i in range(1, len(self.groupByCols)):
                 mask = mask & (df[self.groupByCols[i].name] == element[i])
 
-            self.addRow(PivotGroupRow(
+            grouprow = PivotGroupRow(
                 element,
                 (0, 0),
                 DataFrameRowSliceAdapter(df, mask),
                 {}
-            ))
+            )
+            self.addRow(grouprow)
+            histCol.updateLargest(grouprow)
+
+        vd.sync(self.addAggregateCols())
+
+    def afterLoad(self):
+        super().afterLoad()
+        if self.nCols > len(self.groupByCols)+3:  # hide percent/histogram if aggregations added
+            self.column('percent').hide()
+            self.column('histogram').hide()
 
     def openRow(self, row):
         return self.source.expand_source_rows(row)
@@ -177,7 +186,6 @@ def expand_source_rows(sheet, row):
 PandasSheet.addCommand('F', 'freq-col', 'vd.push(makePandasFreqTable(sheet, cursorCol))', 'open Frequency Table grouped on current column, with aggregations of other columns')
 PandasSheet.addCommand('gF', 'freq-keys', 'vd.push(makePandasFreqTable(sheet, *keyCols))', 'open Frequency Table grouped by all key columns on source sheet, with aggregations of other columns')
 
-PandasFreqTableSheet.init('largest', lambda: 1)
 PandasFreqTableSheet.options.numeric_binning = False
 
 vd.addGlobals(makePandasFreqTable=makePandasFreqTable)

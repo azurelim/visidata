@@ -1,0 +1,7 @@
+# PandasFreqTableSheet must add aggregator columns, like sum-freq-table
+option global filetype pandas
+open-file sample_data/sample.tsv
+col Units
+aggregate-col sum
+freq-col
+sort-asc

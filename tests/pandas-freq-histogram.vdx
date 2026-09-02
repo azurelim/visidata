@@ -1,0 +1,6 @@
+# PandasFreqTableSheet histogram needs sourceCol, like FreqTableSheet
+option global filetype pandas
+open-file sample_data/sample.tsv
+col Region
+freq-col
+sort-asc

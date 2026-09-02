@@ -1,4 +1,4 @@
-from visidata import vd, Sheet, options, Column, asyncthread, Progress, PivotGroupRow, HistogramColumn
+from visidata import vd, Sheet, Column, Progress, PivotGroupRow, HistogramColumn
 
 from visidata.loaders._pandas import PandasSheet
 from visidata.pivot import PivotSheet
@@ -137,13 +137,18 @@ class PandasFreqTableSheet(PivotSheet):
         # add default bonus columns
         countCol = Column('count', type=int,
                           getter=lambda col,row: len(row.sourcerows))
-        histCol = HistogramColumn('histogram', type=str, width=self.options.default_width*2, sourceCol=countCol)
-        for c in [
+        bonuscols = [
                     countCol,
                     Column('percent', type=float,
                            getter=lambda col,row: len(row.sourcerows)*100/df.shape[0]),
-                    histCol,
-                    ]:
+                    ]
+
+        histCol = None
+        if self.options.disp_histogram:
+            histCol = HistogramColumn('histogram', type=str, width=self.options.default_width*2, sourceCol=countCol)
+            bonuscols.append(histCol)
+
+        for c in bonuscols:
             self.addColumn(c)
 
         for element in Progress(value_counts.index):
@@ -163,15 +168,18 @@ class PandasFreqTableSheet(PivotSheet):
                 {}
             )
             self.addRow(grouprow)
-            histCol.updateLargest(grouprow)
+            if histCol:
+                histCol.updateLargest(grouprow)
 
         vd.sync(self.addAggregateCols())
 
     def afterLoad(self):
         super().afterLoad()
-        if self.nCols > len(self.groupByCols)+3:  # hide percent/histogram if aggregations added
-            self.column('percent').hide()
-            self.column('histogram').hide()
+        # histogram is only added when disp_histogram is set, so count the bonus columns that exist
+        bonuscols = [c for c in [self.colsByName.get('percent'), self.colsByName.get('histogram')] if c]
+        if self.nCols > len(self.groupByCols)+1+len(bonuscols):  # hide them if aggregations added
+            for c in bonuscols:
+                c.hide()
 
     def openRow(self, row):
         return self.source.expand_source_rows(row)

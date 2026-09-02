@@ -1,0 +1,7 @@
+# the in-process pandas path must honour disp_histogram like the file path does
+option global filetype pandas
+option global disp_histogram
+open-file sample_data/sample.tsv
+col Region
+freq-col
+sort-asc

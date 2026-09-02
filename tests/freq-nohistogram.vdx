@@ -1,0 +1,8 @@
+# with disp_histogram off there is no histogram column, so percent must still be hidden by aggregations
+option global disp_histogram
+open-file sample_data/sample.tsv
+col Units
+type-int
+aggregate-col sum
+freq-col
+sort-asc

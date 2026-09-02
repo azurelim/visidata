@@ -148,9 +148,11 @@ Each row on this sheet corresponds to a *bin* of rows on the source sheet that h
 
     def afterLoad(self):
         super().afterLoad()
-        if self.nCols > len(self.groupByCols)+3:  # hide percent/histogram if aggregations added
-            self.column('percent').hide()
-            self.column('histogram').hide()
+        # histogram is only added when disp_histogram is set, so count the bonus columns that exist
+        bonuscols = [c for c in [self.colsByName.get('percent'), self.colsByName.get('histogram')] if c]
+        if self.nCols > len(self.groupByCols)+1+len(bonuscols):  # hide them if aggregations added
+            for c in bonuscols:
+                c.hide()
 
     def openRow(self, row):
         'open copy of source sheet with rows that are grouped in current row'

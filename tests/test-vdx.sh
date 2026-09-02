@@ -28,7 +28,7 @@ while getopts "dj:" opt; do
 done
 shift $((OPTIND - 1))
 
-VD_OPTS="--batch --config tests/.visidatarc --visidata-dir tests/.visidata"
+VD_OPTS="--batch"
 
 should_skip() {
     local i="$1"
@@ -63,11 +63,20 @@ mkdir -p tests/output
 N_TESTS=0
 N_SKIPPED=0
 declare -a EXPECTED_OUTPUTS  # output files we expect to be created
-declare -A FAILED_TESTS
-declare -A FLAKY_TESTS
+FAILED_TESTS=""
+FLAKY_TESTS=""
+
+add_unique() {  # add_unique "<list>" <item>; prints the list with <item> added at most once
+    case " $1 " in
+        *" $2 "*) echo "$1" ;;
+        *) echo "$1 $2" ;;
+    esac
+}
+
+count_words() { echo $#; }
 
 # Clean output directory before running tests
-rm -f tests/output/*
+find tests/output -type f ! -name .gitignore -delete 2>/dev/null
 
 # Build parallel golden batches and a nosave batch
 declare -a GOLDEN_TESTS
@@ -121,7 +130,7 @@ done
 NOSAVE_PID=""
 if [ -n "$NOSAVE_BATCH" ]; then
     NOSAVE_BATCH+="replay-exit"$'\n'
-    env PYTHONPATH=. bin/vd --play - $VD_OPTS <<< "$NOSAVE_BATCH" > /tmp/vd-nosave-output.txt &
+    env PYTHONPATH=. $VD --play - $VD_OPTS <<< "$NOSAVE_BATCH" > /tmp/vd-nosave-output.txt &
     NOSAVE_PID=$!
 fi
 
@@ -130,7 +139,7 @@ declare -a GOLDEN_PIDS
 for idx in "${!BATCHES[@]}"; do
     if [ -n "${BATCHES[$idx]}" ]; then
         BATCHES[$idx]+="replay-exit"$'\n'
-        env PYTHONPATH=. bin/vd --play - $VD_OPTS <<< "${BATCHES[$idx]}" &
+        env PYTHONPATH=. $VD --play - $VD_OPTS <<< "${BATCHES[$idx]}" &
         GOLDEN_PIDS+=($!)
     fi
 done
@@ -147,11 +156,11 @@ if [ -n "$NOSAVE_PID" ]; then
     if [ $nosave_exit -ne 0 ]; then
         cat /tmp/vd-nosave-output.txt >&2
         # extract failing test name from error output
-        failing_test=$(grep -oP '^\S+-nosave' /tmp/vd-nosave-output.txt | head -1)
+        failing_test=$(grep -o '^[^ ]*-nosave' /tmp/vd-nosave-output.txt | head -1)
         if [ -n "$failing_test" ]; then
-            FAILED_TESTS[$failing_test]=1
+            FAILED_TESTS=$(add_unique "$FAILED_TESTS" "$failing_test")
         else
-            FAILED_TESTS["nosave-batch"]=1
+            FAILED_TESTS=$(add_unique "$FAILED_TESTS" nosave-batch)
         fi
     fi
 fi
@@ -161,11 +170,11 @@ record_failure() {
     case "$testname" in
         *-flaky)
             echo "FLAKY: $testname ($msg)"
-            FLAKY_TESTS[$testname]=1
+            FLAKY_TESTS=$(add_unique "$FLAKY_TESTS" "$testname")
             ;;
         *)
             echo "DIFF: $testname ($msg)"
-            FAILED_TESTS[$testname]=1
+            FAILED_TESTS=$(add_unique "$FAILED_TESTS" "$testname")
             ;;
     esac
 }
@@ -194,11 +203,11 @@ for outfn in tests/output/*; do
         fi
     fi
 done
-N_FAILED=${#FAILED_TESTS[@]}
-N_FLAKY=${#FLAKY_TESTS[@]}
+N_FAILED=$(count_words $FAILED_TESTS)
+N_FLAKY=$(count_words $FLAKY_TESTS)
 if [ $N_FAILED -gt 0 ]; then
     echo ""
-    echo "$N_FAILED tests failed: ${!FAILED_TESTS[*]}"
+    echo "$N_FAILED tests failed:$FAILED_TESTS"
 fi
 
 # summary

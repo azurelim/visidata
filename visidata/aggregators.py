@@ -193,6 +193,8 @@ class PercentileAggregator(Aggregator):
     def __init__(self, pct, helpstr=''):
         super().__init__('p%s'%pct, None, helpstr=helpstr)
         self.pct = pct
+        # for callers that aggregate a list of values directly, like the Describe sheet
+        self.funcValues = lambda vals, pct=pct: _percentile(sorted(vals), pct/100, key=float)
 
     def aggregate(self, col, rows):
         return _percentile(sorted(col.getValues(rows)), self.pct/100, key=float)

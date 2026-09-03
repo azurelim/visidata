@@ -1,0 +1,8 @@
+column	dtype	count	errors	nulls	null_percent	distinct	distinct_percent	flags	min	max	sum	median	mean	stdev	p25	p75
+OrderDate	object	43	0	0	0.00	43	100.00	all-unique								
+Region	object	43	0	0	0.00	3	6.98									
+Rep	object	43	0	0	0.00	11	25.58									
+Item	object	43	0	0	0.00	5	11.63									
+Units	int64	43	0	0	0.00	37	86.05		2	96	2121	53	49.33	30.08	27	74
+Unit_Cost	float64	43	0	0	0.00	12	27.91		1.29	275.0	873.27	4.99	20.31	47.35	3.99	17.99
+Total	float64	43	0	0	0.00	41	95.35		9.03	1879.06	19627.88	299.4	456.46	447.02	144.59	600.1800000000001

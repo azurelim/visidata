@@ -92,6 +92,23 @@ The following examples use the file [sample.tsv](https://raw.githubusercontent.c
 
 1. Press `Shift+I` to open the **Describe sheet**.
 
+Each row describes one column of the source sheet.  Alongside `min`, `max`, `sum`,
+`median` and `mode`, the sheet reports how trustworthy each column is: `count` of
+values that are neither null nor an error, `null_percent` and `distinct_percent` of
+the rows, a `flags` note marking a column that is `constant` or `all-unique`, and
+`top_values` with the most frequent values and the share of the data each one takes.
+Set `describe_topn` to show more or fewer of them.
+
+The numeric aggregators come from `describe_aggrs`, which defaults to
+`mean stdev p25 p75`; any aggregator name works there, including the other
+percentiles and the quantile groups like `q4`.
+
+Sheets loaded through pandas also report the `dtype` the source itself gives the
+column, which is more specific than VisiData's own type, and `membytes` of memory
+the column takes.  Both are blank for sources that cannot report them.
+
+Press `gv` to unhide `sheet` and `type`, which are hidden by default.
+
 ---
 
 ### How to filter for grouped rows

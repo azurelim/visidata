@@ -1,11 +1,13 @@
+import collections
 from copy import copy
 from statistics import mode, median, mean, stdev
 
 from visidata import vd, Column, ColumnAttr, vlen, RowColorizer, asyncthread, Progress, wrapply
-from visidata import BaseSheet, TableSheet, ColumnsSheet, IndexSheet
+from visidata import BaseSheet, Sheet, TableSheet, ColumnsSheet, IndexSheet
 
 
-vd.option('describe_aggrs', 'mean stdev', 'numeric aggregators to calculate on Describe sheet', help=vd.help_aggregators)
+vd.option('describe_aggrs', 'mean stdev p25 p75', 'numeric aggregators to calculate on Describe sheet', help=vd.help_aggregators)
+vd.option('describe_topn', 5, 'number of most frequent values to show in the top_values column on Describe sheet')
 
 
 @Column.api
@@ -18,6 +20,16 @@ def isError(col, row):
         return False
     except Exception:
         return True
+
+
+@Sheet.api
+def describeMeta(sheet, srccol):
+    '''Return a dict of source-specific metadata about *srccol* to show on the Describe sheet.
+
+    Recognised keys are `dtype` (the type as named by the source itself, which may be more
+    specific than VisiData's own type) and `membytes` (bytes of memory used by the column).
+    Sheets that cannot supply these return nothing and their cells are left blank.'''
+    return {}
 
 
 class DescribeColumn(Column):
@@ -40,10 +52,17 @@ class DescribeSheet(ColumnsSheet):
             ColumnAttr('sheet', 'sheet', width=0),
             ColumnAttr('column', 'name'),
             ColumnAttr('type', 'typestr', width=0),
+            DescribeColumn('dtype',    type=str, width=8),
+            DescribeColumn('membytes', type=int, width=9),
+            DescribeColumn('count',    type=int, width=7),
             DescribeColumn('errors', type=vlen),
             DescribeColumn('nulls',  type=vlen),
+            DescribeColumn('null_percent', type=float, width=8),
             DescribeColumn('distinct',type=vlen),
+            DescribeColumn('distinct_percent', type=float, width=8),
+            DescribeColumn('flags',  type=str, width=10),
             DescribeColumn('mode',   type=str),
+            DescribeColumn('top_values', type=str, width=24),
             DescribeColumn('min',    type=str),
             DescribeColumn('max',    type=str),
             DescribeColumn('sum'),
@@ -53,6 +72,7 @@ class DescribeSheet(ColumnsSheet):
         RowColorizer(7, 'color_key_col', lambda s,c,r,v: r and r in r.sheet.keyCols),
     ]
     nKeys = 2
+    aggrs = []  # Aggregator objects named by vd.options.describe_aggrs, resolved at load
 
     def loader(self):
         super().loader()
@@ -60,12 +80,33 @@ class DescribeSheet(ColumnsSheet):
         self.describeData = { col: {} for col in self.rows }
         self.resetCols()
 
-        for aggrname in vd.options.describe_aggrs.split():
-            self.addColumn(DescribeColumn(aggrname, type=float))
+        self.aggrs = self.describeAggrs()
+        for aggr in self.aggrs:
+            if not self.colsByName.get(aggr.name):  # do not shadow one of the columns above
+                # an aggregator that declares no type of its own takes the type of whatever
+                # column it summarises, and here that differs from row to row, so show it as text
+                self.addColumn(DescribeColumn(aggr.name, type=aggr.type or str))
 
         for srccol in Progress(self.rows, 'categorizing'):
             if not srccol.hidden:
                 self.reloadColumn(srccol)
+
+    def describeAggrs(self):
+        'Return the aggregators named by vd.options.describe_aggrs, flattened and deduped.'
+        aggrs = {}
+        for aggrname in vd.options.describe_aggrs.split():
+            aggr = vd.aggregators.get(aggrname)
+            if aggr is None:
+                vd.warning(f'no aggregator `{aggrname}`')
+                continue
+
+            for a in (aggr if isinstance(aggr, list) else [aggr]):  # q3/q4/q5/q10 are lists
+                if not a.funcValues:
+                    vd.warning(f'aggregator `{a.name}` cannot be used on describe sheet')
+                elif a.name not in aggrs:
+                    aggrs[a.name] = a
+
+        return list(aggrs.values())
 
     def reloadColumn(self, srccol):
             d = self.describeData[srccol]
@@ -74,7 +115,7 @@ class DescribeSheet(ColumnsSheet):
             vals = list()
             d['errors'] = list()
             d['nulls'] = list()
-            d['distinct'] = set()
+            d['distinct'] = collections.Counter()
 
             for sr in Progress(srccol.sheet.rows, 'calculating'):
                 try:
@@ -84,22 +125,31 @@ class DescribeSheet(ColumnsSheet):
                     else:
                         v = srccol.type(v)
                         vals.append(v)
-                    d['distinct'].add(v)
+                        d['distinct'][v] += 1  # nulls are not values, so they are not distinct values
                 except Exception:
                     d['errors'].append(sr)
 
-            d['mode'] = self.calcStatistic(d, mode, vals)
+            nrows = srccol.sheet.nRows
+            d['count'] = len(vals)
+            if nrows:
+                d['null_percent'] = len(d['nulls'])*100/nrows
+                d['distinct_percent'] = len(d['distinct'])*100/nrows
+            d['flags'] = describe_flags(len(vals), len(d['distinct']))
+            d['top_values'] = describe_top_values(d['distinct'], len(vals))
+            d.update(srccol.sheet.describeMeta(srccol) or {})
+
+            self.calcStatistic(d, 'mode', mode, vals)
             if vd.isNumeric(srccol):
                 for func in [min, max, sum, median]:  # use type
-                    d[func.__name__] = self.calcStatistic(d, func, vals)
-                for aggrname in vd.options.describe_aggrs.split():
-                    aggr = vd.aggregators[aggrname].funcValues
-                    d[aggrname] = self.calcStatistic(d, aggr, vals)
+                    self.calcStatistic(d, func.__name__, func, vals)
+                for aggr in self.aggrs:
+                    v = self.calcStatistic(d, aggr.name, aggr.funcValues, vals)
+                    if not aggr.type:  # as makeAggrColumn does, give the result the source column type
+                        d[aggr.name] = wrapply(srccol.type, v)
 
-    def calcStatistic(self, d, func, *args, **kwargs):
-        r = wrapply(func, *args, **kwargs)
-        d[func.__name__] = r
-        return r
+    def calcStatistic(self, d, key, func, *args, **kwargs):
+        d[key] = wrapply(func, *args, **kwargs)
+        return d[key]
 
     def openCell(self, col, row):
         'open copy of source sheet with rows described in current cell'
@@ -112,6 +162,26 @@ class DescribeSheet(ColumnsSheet):
         vd.warning(val)
 
 
+def describe_flags(count, ndistinct):
+    'Return a note about the shape of a column with *ndistinct* distinct values among *count* values.'
+    if not count:
+        return ''
+    if ndistinct <= 1:
+        return 'constant'
+    if ndistinct == count:
+        return 'all-unique'
+    return ''
+
+
+def describe_top_values(counter, count):
+    'Return the most common values in *counter* with the share of *count* that each takes.'
+    ndistinct = len(counter)
+    if not count or ndistinct <= 1 or ndistinct == count:
+        return ''  # a constant column is already described by mode, and every share is equal when all-unique
+
+    return ', '.join(f'{v}: {n*100/count:.1f}%' for v, n in counter.most_common(vd.options.describe_topn))
+
+
 TableSheet.addCommand('I', 'describe-sheet', 'vd.push(DescribeSheet(sheet.name+"_describe", source=[sheet]))', 'open Describe Sheet with descriptive statistics for all visible columns')
 BaseSheet.addCommand('gI', 'describe-all', 'vd.push(DescribeSheet("describe_all", source=vd.stackedSheets))', 'open Describe Sheet with description statistics for all visible columns from all sheets')
 IndexSheet.addCommand('gI', 'describe-selected', 'vd.push(DescribeSheet("describe_all", source=selectedRows))', 'open Describe Sheet with all visible columns from selected sheets')
@@ -121,4 +191,4 @@ DescribeSheet.addCommand('zu', 'unselect-cell', 'cursorRow.sheet.unselect(cursor
 
 vd.addMenuItems('Data > Statistics > describe-sheet')
 
-vd.addGlobals({'DescribeSheet':DescribeSheet})
+vd.addGlobals(DescribeSheet=DescribeSheet)

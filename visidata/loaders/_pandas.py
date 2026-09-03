@@ -106,6 +106,16 @@ class PandasSheet(Sheet):
             pass
         return anytype
 
+    def describeMeta(self, srccol):
+        'Supply the pandas dtype and memory use of *srccol* to the Describe sheet.'
+        df = self.df
+        if df is None or srccol.expr not in df:
+            return {}
+
+        s = df[srccol.expr]
+        # index=False so that the index memory is not charged to whichever column is measured
+        return dict(dtype=str(s.dtype), membytes=int(s.memory_usage(deep=True, index=False)))
+
     def read_tsv(self, path, **kwargs):
         'Partial function for reading TSV files using pd.read_csv'
         pd = vd.importExternal('pandas')

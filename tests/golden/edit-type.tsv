@@ -1,8 +1,8 @@
-column	errors	nulls	distinct	min	max	sum	median	mean	stdev
-Date	0	0	47						
-Customer	0	0	17						
-SKU	0	0	34						
-Item	0	0	40						
-Quantity	0	0	10	1	144	403.00	2	7.90	21.57
-Unit	0	0	28	0.0	2495.99	11974.53	12.95	234.79	585.85
-Paid	0	0	36	-2300.0	3602.1	10886.21	51.8	213.46	819.74
+column	dtype	membytes	count	errors	nulls	null_percent	distinct	distinct_percent	flags	min	max	sum	median	mean	stdev	p25	p75
+Date			51	0	0	0.00	47	92.16									
+Customer			51	0	0	0.00	17	33.33									
+SKU			51	0	0	0.00	34	66.67									
+Item			51	0	0	0.00	40	78.43									
+Quantity			51	0	0	0.00	10	19.61		1	144	403.00	2	7.90	21.57	1	4
+Unit			51	0	0	0.00	28	54.90		0.0	2495.99	11974.53	12.95	234.79	585.85	1.995	42.45
+Paid			51	0	0	0.00	36	70.59		-2300.0	3602.1	10886.21	51.8	213.46	819.74	6.77	157.0

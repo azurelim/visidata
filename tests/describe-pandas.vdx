@@ -1,0 +1,10 @@
+# describeMeta supplies the source dtype on the in-process pandas path; membytes is hidden as its exact value is not a stable test signal
+option global filetype pandas
+open-file sample_data/sample.tsv
+describe-sheet
+col membytes
+hide-col
+col mode
+hide-col
+col top_values
+hide-col

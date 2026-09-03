@@ -35,7 +35,9 @@ def describeMeta(sheet, srccol):
 class DescribeColumn(Column):
     def __init__(self, name, **kwargs):
         kwargs.setdefault('width', 10)
-        super().__init__(name, getter=lambda col,srccol: col.sheet.describeData[srccol].get(col.expr, ''), expr=name, **kwargs)
+        # a statistic that does not apply to a column has no value at all; '' would be typed
+        # as a number and fail, marking the cell as an error instead of as empty
+        super().__init__(name, getter=lambda col,srccol: col.sheet.describeData[srccol].get(col.expr), expr=name, **kwargs)
 
 
 # rowdef: Column from source sheet

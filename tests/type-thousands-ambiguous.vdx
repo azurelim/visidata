@@ -1,0 +1,4 @@
+# a column that groups with both separators cannot be told apart, so the separator is asked for
+open-file tests/thousands.tsv
+col mixed
+type-thousands ,

@@ -1,0 +1,10 @@
+# type-thousands takes the separator from the column, so both conventions read the same
+open-file tests/thousands.tsv
+col id_fmt
+type-thousands
+col us_fmt
+type-thousands
+col accounting
+type-thousands
+col plain
+type-thousands

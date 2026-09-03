@@ -53,6 +53,7 @@ Command    Type
 ` %`      float
 ` $`      currency
 ` @`      date
+`z$`      thousands
 `z#`      vlen
 `z~`      anytype
 
@@ -60,8 +61,12 @@ Columns usually begin as untyped (`anytype`). Errors when working with numerical
 
 The `float` type uses Python's builtin `float()` constructor to parse the string, and it parses by using the decimal separator.
 
-The `currency` type is a bit of a misnomer. It filters out any non-numeric characters, and then parses the remainder of the cell value as a float.
+The `currency` type is a bit of a misnomer. It ignores any surrounding text, such as a currency symbol, and parses what is left as a number, deciding for each value on its own whether `,` or `.` groups its thousands. Parentheses around the whole value make it negative, as they do in accounting.
 The reasons to prefer using `float` over `currency`, is performance (it is quite a bit slower than native parsing with `float`), or if any non-float characters should get reported as an error.
+
+The `thousands` type reads the same grouped numbers, but decides the separator **once for the whole column** rather than per value, by looking at the values already there. One column then cannot read two ways: in a column of `1.234.567,89` the `.` groups thousands, and in a column of `1,234,567.89` the `,` does. If a column contains both, the command asks which to use. It displays with `disp_thousands_fmt`, which is `{:,.2f}` by default, so grouped numbers read back as `1,234,567.89` whichever way they were written.
+
+Note that `1.234` alone cannot be told apart from a decimal by its text; a separator is read as grouping thousands whenever every group after it is exactly three digits, so `3.142` in such a column reads as 3142.
 
 The `date` type parses dates into ISO8601 format. Those columns can then be used in mathematical calculations, and the calculations are interpreted for dates. E.g. 2020-01-01 + 1, is 2020-01-02.
 
@@ -97,6 +102,7 @@ Type      Option            Default
 int       `disp_int_fmt`      `{:.0f}`
 float     `disp_float_fmt`    `{:.02f}`
 currency  `disp_currency_fmt` `%0.2f`
+thousands `disp_thousands_fmt` `{:,.2f}`
 date      `disp_date_fmt`     `%Y-%m-%d`
 
 Ways to adjust the display formatting:
@@ -163,6 +169,10 @@ or set in the **Options Sheet**.
 ---
 
 ###### How to specify a comma decimal separator when typing floating point numbers?
+
+1. Set the column to type `thousands` by pressing `z$`. The separator is taken from the values in the column, so no locale needs to be set anywhere.
+
+To parse by the system locale instead:
 
 1. Before launching VisiData, set the shell environment variable `LC_NUMERIC` to a locale which interprets commas as decimals. Any European locale should do; an example that works is `en_DK.UTF-8`.
 2. Within VisiData, set a column to type `floatlocale` by pressing `Space` followed by `type-floatlocale`.

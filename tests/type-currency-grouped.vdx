@@ -1,0 +1,8 @@
+# currency reads either thousands separator and treats accounting parentheses as negative
+open-file tests/thousands.tsv
+col id_fmt
+type-currency
+col us_fmt
+type-currency
+col accounting
+type-currency

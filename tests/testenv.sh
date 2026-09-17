@@ -5,6 +5,16 @@ PYTHON=${PYTHON:-python3}
 VD="${VD:-$PYTHON -m visidata --config tests/.visidatarc --visidata-dir tests/.visidata}"
 NPROCS=${NPROCS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}
 OUTDIR=${OUTDIR:-tests/output}
+
+# macOS ships no timeout(1); coreutils installs it as gtimeout. Empty means
+# tests still run, just unbounded -- use as ${TIMEOUT:+$TIMEOUT <secs>}.
+if command -v timeout >/dev/null 2>&1; then
+    TIMEOUT=timeout
+elif command -v gtimeout >/dev/null 2>&1; then
+    TIMEOUT=gtimeout
+else
+    TIMEOUT=""
+fi
 export NO_COLOR=1
 
 # BSD date has no %N, so fall back to whole seconds there

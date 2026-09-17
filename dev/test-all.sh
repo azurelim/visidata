@@ -8,6 +8,14 @@ export PYTHON VD NPROCS OUTDIR PYTHONFAULTHANDLER=1
 
 TEST_TIMEOUT=${TEST_TIMEOUT:-120}
 
+# ABRT rather than TERM so PYTHONFAULTHANDLER dumps every thread on a hang
+if [ -n "$TIMEOUT" ]; then
+    RUN=("$TIMEOUT" --signal=ABRT --kill-after=5 "$TEST_TIMEOUT")
+else
+    echo "note: no timeout(1) found; hung tests will not be bounded" >&2
+    RUN=()
+fi
+
 FAILED=""
 N=0
 
@@ -18,7 +26,7 @@ fi
 for t in "$@"; do
     name=$(basename "$t" .sh)
     N=$((N + 1))
-    timeout --signal=ABRT --kill-after=5 "$TEST_TIMEOUT" "$t" 2>&1 | sed -u "s/^/$name: /"
+    "${RUN[@]}" "$t" 2>&1 | sed -u "s/^/$name: /"
     rc=${PIPESTATUS[0]}
     if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then
         echo "FAIL: $name (timed out after ${TEST_TIMEOUT}s)"

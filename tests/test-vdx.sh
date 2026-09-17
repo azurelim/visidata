@@ -15,7 +15,7 @@ source tests/testenv.sh
 
 export LC_NUMERIC="en_US.UTF-8" #2867
 export LC_TIME="en_US.UTF-8"
-export XDG_DATA_HOME=tests/xdg/data
+export VD_DATA_DIR=tests/xdg/data/visidata
 
 PY311=$($PYTHON -c 'import sys; print(sys.version_info[:2] >= (3,11))')
 

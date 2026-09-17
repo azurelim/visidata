@@ -475,7 +475,9 @@ def cache_dir(vd):
 
 @VisiData.cached_property
 def data_dir(vd):
-    return visidata.Path(user_data_dir('visidata'))
+    # $VD_DATA_DIR mirrors $VD_DIR for visidata_dir; user_data_dir() ignores
+    # $XDG_DATA_HOME outside Unix, so tests cannot redirect it portably
+    return visidata.Path(os.getenv('VD_DATA_DIR', '') or user_data_dir('visidata'))
 
 
 @VisiData.api

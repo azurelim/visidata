@@ -68,7 +68,7 @@ class GDriveSheet(Sheet):
         if r.mimeType == 'application/vnd.google-apps.spreadsheet':
             return GSheetsIndex(r.name, source=r.id)
         if r.mimeType.startswith('image'):
-            return vd.launchBrowser(r.webViewLink)
+            return vd.browseURL(r.webViewLink)
         return vd.openSource(r.webContentLink)
 
     @asyncthread

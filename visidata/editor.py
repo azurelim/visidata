@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import signal
 import subprocess
@@ -39,6 +40,58 @@ def launchBrowser(vd, *args):
     vd.status('opening ' + args[0])
     args = [browser] + list(args)
     subprocess.call(args)
+
+
+# matched against the running app's name; a substring is enough to catch
+# variants like 'Google Chrome Canary' and 'Firefox Developer Edition'
+BROWSER_NAMES = '''chrome chromium safari firefox brave edge arc opera
+                   vivaldi orion zen thorium librewolf waterfox'''.split()
+
+
+def frontmost_browser():
+    '''Return the name of the frontmost running browser, or None.
+
+    macOS only.  `lsappinfo visibleProcessList` lists apps front-to-back, so the
+    first browser in it is the one the user looked at most recently.'''
+    if sys.platform != 'darwin':
+        return None
+
+    try:
+        out = subprocess.run(['lsappinfo', 'visibleProcessList'],
+                             capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+    for name in re.findall(r'"([^"]*)"', out):
+        name = name.replace('_', ' ')
+        if any(b in name.lower() for b in BROWSER_NAMES):
+            return name
+
+    return None
+
+
+@visidata.VisiData.api
+def browseURL(vd, url):
+    '''Open *url* in a new tab of the frontmost running browser.
+
+    Falls back to $BROWSER, then to the platform default browser.'''
+    vd.status('opening ' + url)
+
+    app = frontmost_browser()
+    if app:
+        # url is known to start with http(s) so it cannot be read as an option
+        ret = subprocess.call(['open', '-a', app, url],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if ret == 0:
+            return
+        vd.debug(f'could not open {app}; falling back')
+
+    if os.environ.get('BROWSER'):
+        return vd.launchBrowser(url)
+
+    import webbrowser
+    if not webbrowser.open(url):
+        vd.warning('could not open a browser')
 
 
 @visidata.VisiData.api

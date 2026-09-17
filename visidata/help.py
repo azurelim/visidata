@@ -195,7 +195,7 @@ BaseSheet.bindkey('zBksp', 'help-commands')
 BaseSheet.bindkey('gBksp', 'sysopen-help')
 
 HelpSheet.addCommand(None, 'exec-command', 'quit(sheet); draw_all(); activeStack[0].execCommand(cursorRow.longname)', 'execute command on undersheet')
-BaseSheet.addCommand(None, 'open-tutorial-visidata', 'launchBrowser("https://jsvine.github.io/intro-to-visidata/")', 'open https://jsvine.github.io/intro-to-visidata/')
+BaseSheet.addCommand(None, 'open-tutorial-visidata', 'browseURL("https://jsvine.github.io/intro-to-visidata/")', 'open https://jsvine.github.io/intro-to-visidata/')
 
 
 vd.addGlobals(HelpSheet=HelpSheet)

@@ -288,7 +288,7 @@ def addRowsFromQuery(sheet, q):
 @VisiData.api
 def sysopen_subreddits(vd, *subreddits):
     url = "https://www.reddit.com/r/"+"+".join(subreddits)
-    vd.launchBrowser(url)
+    vd.browseURL(url)
 
 
 SubredditSheet.addCommand('Ctrl+O', 'sysopen-subreddit', 'sysopen_subreddits(cursorRow.display_name)', 'open browser window with subreddit')

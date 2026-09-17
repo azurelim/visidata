@@ -110,7 +110,7 @@ def handleMouse(vd, sheet):
             if isinstance(f, str):
                 if f.startswith('onclick'):
                     if '://' in f:
-                        vd.launchBrowser(f[8:])
+                        vd.browseURL(f[8:])
                     else:
                         sheet.execCommand(f[8:])
                 else:

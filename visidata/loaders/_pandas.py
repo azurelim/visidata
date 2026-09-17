@@ -338,10 +338,9 @@ class PandasSheet(Sheet):
 
     def addRows(self, rows, index=None, undo=True):
         pd = vd.importExternal('pandas')
-        if index is None:
-            self.df = self.df.append(pd.DataFrame(rows))
-        else:
-            self.df = pd.concat((self.df.iloc[0:index], pd.DataFrame(rows), self.df.iloc[index:]))
+        if index is None:  # append; also makes the undo range below well-defined
+            index = len(self.df)
+        self.df = pd.concat((self.df.iloc[0:index], pd.DataFrame(rows), self.df.iloc[index:]))
         self.df.index = pd.RangeIndex(self.nRows)
         self._checkSelectedIndex()
         if undo:
@@ -424,3 +423,28 @@ PandasSheet.addCommand('gz"', 'dup-rows-deep', 'vs=PandasSheet(sheet.name, "deep
 vd.addGlobals({
     'PandasSheet': PandasSheet,
 })
+
+
+def test_addRows_append(vd):
+    '''addRows() without an index appends.
+
+    pandas removed DataFrame.append in 2.0, and the old branch for index=None
+    also left the undo range as range(None, ...).  Reached from
+    clipboard.pasteFromClipboard(), which passes no index.'''
+    from unittest.mock import patch
+    try:
+        import pandas as pd
+    except ImportError:
+        return  # pandas is an optional dependency
+
+    vs = PandasSheet('t', source=pd.DataFrame({'a': [1, 2]}))
+    vs.reload()
+    vd.sync()
+
+    vs.addRows([{'a': 3}])
+    assert vs.nRows == 3
+    assert list(vs.df['a']) == [1, 2, 3]
+
+    with patch.object(vd, 'addUndo') as m:
+        vs.addRows([{'a': 4}])
+    assert m.call_args[0][1] == range(3, 4), 'undo must cover only the added rows'

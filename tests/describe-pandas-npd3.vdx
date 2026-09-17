@@ -1,3 +1,5 @@
+# keep in step with its sibling describe-pandas-pd3.vdx; they differ only in
+# the expected dtype label, which pandas 3 renamed from 'object' to 'str'
 # describeMeta supplies the source dtype on the in-process pandas path; membytes is hidden as its exact value is not a stable test signal
 option global filetype pandas
 open-file sample_data/sample.tsv

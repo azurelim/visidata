@@ -18,6 +18,9 @@ export LC_TIME="en_US.UTF-8"
 export VD_DATA_DIR=tests/xdg/data/visidata
 
 PY311=$($PYTHON -c 'import sys; print(sys.version_info[:2] >= (3,11))')
+# pandas 3 renamed the dtype of text columns from 'object' to 'str', which shows
+# up in output; False when pandas is absent, so -pd3 tests skip rather than error
+PD3=$($PYTHON -c 'import pandas; print(int(pandas.__version__.split(".")[0]) >= 3)' 2>/dev/null || echo False)
 
 DEBUG=0
 while getopts "dj:" opt; do
@@ -40,6 +43,8 @@ should_skip() {
         *-flaky)  return 1 ;;  # not skipped; failures reported but non-fatal
         *-n311)  [ "$PY311" == "True" ] && echo "n311" ;;
         *-311)   [ "$PY311" != "True" ] && echo "311" ;;
+        *-npd3)  [ "$PD3" == "True" ] && echo "npd3" ;;
+        *-pd3)   [ "$PD3" != "True" ] && echo "pd3" ;;
     esac
 }
 

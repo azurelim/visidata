@@ -15,7 +15,7 @@ from visidata import options, asyncsingle, vd, VisiData
 vd.option('motd_url', 'https://visidata.org/motd-'+vd.version, 'source of randomized startup messages', sheettype=None)
 
 
-vd.motd = 'Support VisiData: https://github.com/sponsors/saulpw'
+vd.motd = ''
 
 @VisiData.api
 @asyncsingle
@@ -27,4 +27,5 @@ def domotd(vd):
             vd.motd = line.split('\t')[0]
     except Exception:
         pass
-    vd.status(vd.motd, priority=-1)
+    if vd.motd:
+        vd.status(vd.motd, priority=-1)

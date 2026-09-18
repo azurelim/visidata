@@ -12,5 +12,8 @@ class TestCompleteExpr:
         assert cexpr('testv', 0) == 'testv'  # no match returns same
 
         visidata.vd.memoValue('testvalue', 42, '42')
-        cexpr = visidata.CompleteExpr(vs)
-        assert cexpr('testv', 0) == 'testvalue'
+        try:
+            cexpr = visidata.CompleteExpr(vs)
+            assert cexpr('testv', 0) == 'testvalue'
+        finally:
+            visidata.vd.memory.pop('testvalue', None)

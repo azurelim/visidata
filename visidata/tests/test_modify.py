@@ -7,6 +7,13 @@ from visidata.errors import ExpectedException
 
 @pytest.mark.usefixtures('curses_setup')
 class TestOverwrite:
+    @pytest.fixture(autouse=True)
+    def restore_overwrite(self):
+        'restore the option even when an assertion below fails'
+        orig = visidata.options.overwrite
+        yield
+        visidata.options.overwrite = orig
+
     @pytest.mark.parametrize('val,expected', [
         ('c', True), ('confirm', True),
         ('y', True), ('yes', True),  # legacy overwrite=y  #3014
@@ -15,7 +22,6 @@ class TestOverwrite:
     def test_couldOverwrite(self, val, expected):
         visidata.options.overwrite = val
         assert vd.couldOverwrite() == expected
-        visidata.options.overwrite = 'c'
 
     def test_confirmOverwrite(self, tmp_path):
         fn = tmp_path/'exists.txt'

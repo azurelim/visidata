@@ -2,10 +2,12 @@ from visidata import Path, vd
 
 
 class TestOpenPath:
-    def test_filetype_overrides_url_scheme(self):
+    def test_filetype_overrides_url_scheme(self, monkeypatch):
         'explicit -f filetype with a dedicated open_<filetype> wins over url-scheme dispatch  #3126'
-        vd.open_myfiletype = lambda p: ('open_myfiletype', str(p))
-        vd.openurl_myscheme = lambda p, **kwargs: ('openurl_myscheme', str(p))
+        monkeypatch.setattr(vd, 'open_myfiletype',
+                            lambda p: ('open_myfiletype', str(p)), raising=False)
+        monkeypatch.setattr(vd, 'openurl_myscheme',
+                            lambda p, **kwargs: ('openurl_myscheme', str(p)), raising=False)
 
         p = Path('myscheme://host/db')
 

@@ -35,6 +35,7 @@ def accumulate_keystrokes(keys):
 @pytest.fixture(autouse=True)
 def setup_custom_prefixes():
     orig_prefixes = vd.allPrefixes[:]
+    orig_s = vd.bindkeys._get('s', Sheet)
     vd.allPrefixes += ['s', 'sb']
     Sheet.unbindkey('s')
     BaseSheet.addCommand('sbk', 'test-sbk', 'pass')
@@ -44,6 +45,10 @@ def setup_custom_prefixes():
     yield
     vd.allPrefixes[:] = orig_prefixes
     vd.sheets.clear()
+    BaseSheet.removeCommand('sbk', 'test-sbk')
+    BaseSheet.removeCommand('sbs', 'test-sbs')
+    if orig_s:
+        Sheet.bindkey('s', orig_s)
 
 
 @pytest.mark.parametrize('keys, expected_outcome, expected_keystrokes', [

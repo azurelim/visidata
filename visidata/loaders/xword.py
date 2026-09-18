@@ -1,11 +1,12 @@
-# pyright: reportUndefinedVariable=false
-# Crossword: undefined class (known-broken loader)
 from collections import defaultdict
 
 from visidata import VisiData, vd, Sheet, Column, asyncthread, CellColorizer, ColumnItem
 
 
 vd.option('color_xword_active', 'green', 'color of active clue')
+
+# xdfile lives in the xd corpus toolset, which is not published to PyPI
+XDFILE_PIP = 'git+https://github.com/century-arcade/xd.git'
 
 
 @VisiData.api
@@ -33,9 +34,10 @@ class CrosswordsSheet(Sheet):
 
     @asyncthread
     def reload(self):
+        xdfile = vd.importExternal('xdfile', XDFILE_PIP)
         self.rows = []
         for p in self.source.iterdir():
-            self.addRow(Crossword(p.read(), str(p)))
+            self.addRow(xdfile.xdfile(xd_contents=p.read_text(), filename=str(p)))
 
     def openRow(self):
         return CrosswordSheet("clues_"+self.cursorRow.title, source=self.cursorRow)
@@ -83,10 +85,15 @@ class CrosswordSheet(Sheet):
             Column('answer', getter=lambda col, row: row[2])
             ]
 
+    def parse(self):
+        'Return the puzzle parsed from this sheet source.'
+        xdfile = vd.importExternal('xdfile', XDFILE_PIP)
+        return xdfile.xdfile(xd_contents=self.source.read_text(), filename=str(self.source))
+
     @asyncthread
     def reload(self):
-        import xdfile
-        self.xd = xdfile.xdfile(xd_contents=self.source.read_text(), filename=self.source)
+        # CrosswordsSheet.openRow passes an already-parsed puzzle as the source
+        self.xd = self.source if hasattr(self.source, 'clues') else self.parse()
         self.rows = self.xd.clues
 
     def openRow(self):
@@ -94,11 +101,9 @@ class CrosswordSheet(Sheet):
 
 
 class PuzSheet(CrosswordSheet):
-    @asyncthread
-    def reload(self):
-        import xdfile.puz2xd
-        self.xd = xdfile.puz2xd.parse_puz(self.source.read_bytes(), str(self.source))
-        self.rows = self.xd.clues
+    def parse(self):
+        puz2xd = vd.importExternal('xdfile.puz2xd', XDFILE_PIP)
+        return puz2xd.parse_puz(self.source.read_bytes(), str(self.source))
 
 
 @VisiData.api

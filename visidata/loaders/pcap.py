@@ -1,5 +1,3 @@
-# pyright: reportUndefinedVariable=false
-# mac_manuf: unimplemented manufacturer lookup (known-broken getter)
 import collections
 import ipaddress
 
@@ -235,18 +233,6 @@ def get_transport(pkt):
 
 def get_port(pkt, field='sport'):
     return getattrdeep(pkt, 'ip.tcp.'+field, None) or getattrdeep(pkt, 'ip.udp.'+field, None)
-
-
-class EtherSheet(Sheet):
-    'Layer 2 (ethernet) packets'
-    rowtype = 'packets'
-    columns = [
-        ColumnAttr('timestamp', type=date, fmtstr="%H:%M:%S.%f"),
-        Column('ether_manuf', type=str, getter=lambda col,row: mac_manuf(macaddr(row.src))),
-        Column('ether_src', type=str, getter=lambda col,row: macaddr(row.src), width=6),
-        Column('ether_dst', type=str, getter=lambda col,row: macaddr(row.dst), width=6),
-        ColumnAttr('ether_data', 'data', type=vlen, width=0),
-    ]
 
 
 @VisiData.api

@@ -6,7 +6,16 @@ from copy import copy
 from visidata import vd, VisiData, asyncthread, Sheet, Progress, IndexSheet, Column, CellColorizer, ItemColumn, SubColumnItem, TypedWrapper, ColumnsSheet, AttrDict, dispwidth
 from visidata import WritableColumn
 
-vd.help_join = '# Join Help\nHELPTODO'
+vd.help_join = '''# Choose Join Type
+Sheets join on their key columns; `!` sets a key column.
+
+- Every sheet needs the same number of key columns, and at least one.
+- `append` and `concat` stack rows instead, and ignore key columns.  `concat`
+  also needs every sheet to be the same type, with the same number of columns.
+- Keys match on displayed value.  A key column whose displayed values match but
+  whose typed values differ gives a warning.
+- A key that repeats within a sheet multiplies the joined rows.
+'''
 
 @VisiData.api
 def ensureLoaded(vd, sheets):

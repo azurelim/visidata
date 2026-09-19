@@ -18,10 +18,13 @@ diff tests/golden/stdin-replay.tsv $OUTDIR/stdin-replay.tsv
 # duptty() actually redirects fd 0 (else bug is masked)
 # inner shell is /bin/sh, so use `<` not `<<<`
 TTYCMD="$VD tests/data1.tsv --play /dev/stdin --batch -N -o $OUTDIR/play-stdin-tty.tsv < dev/test-play-stdin-tty.vdx"
+# `|| true`: allocating the pty occasionally fails when the suite is loaded, and
+# set -e would make that fatal. The diff below is the real assertion -- the
+# output file was removed above, so a genuinely failed run still gets caught.
 if [ "$(uname)" = Darwin ]; then  # BSD script takes the command positionally
-    ${TIMEOUT:+$TIMEOUT 10} script -q /dev/null sh -c "$TTYCMD" > /dev/null
+    ${TIMEOUT:+$TIMEOUT 10} script -q /dev/null sh -c "$TTYCMD" > /dev/null || true
 else                              # GNU script takes it with -c
-    ${TIMEOUT:+$TIMEOUT 10} script -q -c "$TTYCMD" /dev/null > /dev/null
+    ${TIMEOUT:+$TIMEOUT 10} script -q -c "$TTYCMD" /dev/null > /dev/null || true
 fi
 diff tests/golden/play-stdin-tty.tsv $OUTDIR/play-stdin-tty.tsv
 

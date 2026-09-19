@@ -40,8 +40,13 @@ class LsvSheet(Sheet):
             for line in fp:
                 line = line.strip()
                 if not line:
-                    yield row
-                    row = collections.defaultdict(str)
+                    # a blank line ends the record and is not itself data; without
+                    # the continue it fell through and seeded the next record with
+                    # the previous key, yielding a phantom row at end of file
+                    if row:
+                        yield row
+                        row = collections.defaultdict(str)
+                    continue
 
                 if ':' in line:
                     k, line = line.split(':', maxsplit=1)
@@ -51,3 +56,31 @@ class LsvSheet(Sheet):
 
         if row:
             yield row
+
+
+def test_lsv_record_separation(vd):
+    '''A blank line ends a record and is not data itself.
+
+    Without that, the fall-through seeded each new record with the previous
+    key, so a file ending in a blank line loaded one phantom row -- and every
+    save then appended another.'''
+    import os
+    import tempfile
+    from visidata import Path
+
+    def load(text):
+        fd, fn = tempfile.mkstemp(suffix='.lsv')
+        os.close(fd)
+        try:
+            with open(fn, 'w') as fp:
+                fp.write(text)
+            return [dict(r) for r in LsvSheet('t', source=Path(fn)).iterload()]
+        finally:
+            os.unlink(fn)
+
+    two = [{'a': '1', 'b': '2'}, {'a': '3', 'b': '4'}]
+
+    assert load('a: 1\nb: 2\n\na: 3\nb: 4\n\n') == two   # trailing blank line
+    assert load('a: 1\nb: 2\n\na: 3\nb: 4\n') == two     # none
+    assert load('a: 1\nb: 2\n\n\na: 3\nb: 4\n') == two   # repeated blanks
+    assert load('') == []

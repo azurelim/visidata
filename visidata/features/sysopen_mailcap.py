@@ -17,8 +17,11 @@ vd.optalias('mimetype', 'mailcap_mimetype')
 
 @DirSheet.api
 def run_mailcap(sheet, p, key='view'):
-    import mailcap
     import mimetypes
+
+    # stdlib until 3.13 removed it; setup.py pulls in the redistribution there,
+    # but a checkout that was never pip-installed has neither
+    mailcap = vd.importExternal('mailcap', 'standard-mailcap')
 
     mimetype = sheet.options.mailcap_mimetype
     if not mimetype:
@@ -31,6 +34,8 @@ def run_mailcap(sheet, p, key='view'):
 
     plist = [f'{k}={v}' for k, v in sheet.options.getall('mailcap_').items() if k != 'mailcap_mimetype']
     cmdline, mcap_entry = mailcap.findmatch(caps, mimetype, key=key, filename=str(p), plist=plist)
+    if not cmdline:  # no entry for this type, and os.system(None) only raises TypeError
+        vd.fail(f'no mailcap entry to {key} {mimetype}')
 
     with SuspendCurses():
         os.system(cmdline)

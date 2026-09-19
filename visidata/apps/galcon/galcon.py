@@ -13,17 +13,17 @@ import random
 
 from visidata import *
 
-option('refresh_rate_s', 2.0, 'time to sleep between refreshes')
-option('disp_turn_done', '*', 'symbol to indicate player turn taken')
+vd.option('refresh_rate_s', 2.0, 'time to sleep between refreshes')
+vd.option('disp_turn_done', '*', 'symbol to indicate player turn taken')
 
-theme('disp_title', 'Galactic Conquest', 'title on map sheet')
-theme('color_incomplete_deploy', 'red bold', 'color of unresolved deployments')
-theme('color_dest_planet', 'underline', 'color of marked destination planet')
-theme('color_empty_space', '20 blue', 'color of empty space')
-theme('color_unowned_planet', 'white', 'color of unowned planet')
-theme('disp_empty_space', '.', 'color of empty space')
-theme('twinkle_rate', '200', 'neg twinkle')
-theme('color_twinkle', 'cyan bold', 'color of twinkling star')
+vd.theme_option('disp_title', 'Galactic Conquest', 'title on map sheet')
+vd.theme_option('color_incomplete_deploy', 'red bold', 'color of unresolved deployments')
+vd.theme_option('color_dest_planet', 'underline', 'color of marked destination planet')
+vd.theme_option('color_empty_space', '20 blue', 'color of empty space')
+vd.theme_option('color_unowned_planet', 'white', 'color of unowned planet')
+vd.theme_option('disp_empty_space', '.', 'color of empty space')
+vd.theme_option('twinkle_rate', '200', 'neg twinkle')
+vd.theme_option('color_twinkle', 'cyan bold', 'color of twinkling star')
 
 
 @VisiData.api
@@ -47,7 +47,7 @@ GalconSheet.addCommand('Alt+m', 'open-map', 'vd.push(g_client.Map)', 'push map s
 GalconSheet.addCommand('Alt+u', 'open-routes', 'vd.push(g_client.QueuedDeployments)', 'push unsent routes sheet')
 GalconSheet.addCommand('Alt+d', 'open-deployments', 'vd.push(g_client.HistoricalDeployments)', 'push historical deployments sheet')
 GalconSheet.addCommand('Alt+e', 'open-events', 'vd.push(g_client.Events)', 'push events sheet')
-GalconSheet.addCommand('Alt+r', 'open-scores', 'vd.push(SheetList("scores", g_client.get("/scores").json()))', 'push scores sheet')
+GalconSheet.addCommand('Alt+r', 'open-scores', 'vd.push(PyobjSheet("scores", source=g_client.get("/scores").json()))', 'push scores sheet')
 GalconSheet.addCommand('Ctrl+S', 'end-turn', 'g_client.submit_turn()', 'submit deployments and end turn')
 GalconSheet.addCommand('Alt+q', 'quit-game', 'g_client.player_quit(); vd.quit(s for s in vd.sheets if isinstance(s, GalconSheet))', 'quit the game (with confirm)')
 
@@ -81,9 +81,9 @@ class WSIClient:
                 except Exception as e:
                     qd.rows[i].result = str(e)
 
-            status(self.get('/end_turn').text)
+            vd.status(self.get('/end_turn').text)
         else:
-            status(self.get("/ready").text)
+            vd.status(self.get("/ready").text)
 
     @property
     def current_turn(self):
@@ -124,46 +124,46 @@ class WSIClient:
         if r.status_code == 200:
             self.sessionid = r.text
         else:
-            error('[login error %s] %s' % (r.status_code, r.text))
+            vd.error('[login error %s] %s' % (r.status_code, r.text))
 
         try:
-            status(self.get('/join').text)
+            vd.status(self.get('/join').text)
         except Exception as e:
             print(str(e))
 
     def get(self, path, **kwargs):
         if not self.sessionid:
-            fail('not logged in')
+            vd.fail('not logged in')
 
         kwargs['session'] = self.sessionid
 
         r = requests.get(self.server_url + path, params=kwargs)
 
         if r.status_code != 200:
-            fail(r.text)
+            vd.fail(r.text)
 
         return r
 
     def player_quit(self):
         yn = input('Are you sure you want to leave the game? (y/N) ')
         if yn[:1].upper() == 'Y':
-            status(self.get('/player_quit').text)
+            vd.status(self.get('/player_quit').text)
         else:
-            status('Whew! That was close.')
+            vd.status('Whew! That was close.')
 
     def add_deployment(self, sources, dest, nships):
         ndeployments = 0
         for src in sources:
             r = self.get('/validate_deploy', launch_planet_name=src.name, dest_planet_name=dest.name, nships_requested=nships)
             if r.status_code != 200:
-                status(r.text)
+                vd.status(r.text)
             else:
                 d = AttrDict(r.json())
                 d.result = None
                 self.QueuedDeployments.addRow(d)
                 ndeployments += 1
                 src.nships -= d.nships_requested  # keep track for the player
-        status('Queued %s deployments' % ndeployments)
+        vd.status('Queued %s deployments' % ndeployments)
 
     @asyncthread
     def refresh_everything(self):
@@ -184,12 +184,12 @@ class WSIClient:
                     if current_turn > self.gamestate.get('num_turns'):
 
                         scores = self.get("/scores").json()
-                        status('Game over. %s is the winner!' % scores[0]['name'])
-                        vd.push(SheetList("scores", scores))
+                        vd.status('Game over. %s is the winner!' % scores[0]['name'])
+                        vd.push(PyobjSheet("scores", source=scores))
 
                     elif current_turn > 0:
                         vd.push(self.Events)
-                        status('Turn %s started' % current_turn)
+                        vd.status('Turn %s started' % current_turn)
 
             time.sleep(options.refresh_rate_s)
 
@@ -312,8 +312,8 @@ class EventsSheet(GalconSheet):
         # find first event for the current turn and put the toprow there
         for i, (turn, _) in enumerate(self.rows):
             if turn == vd.g_client.current_turn:
-                self.topRowIndex = index
-                self.cursorRowIndex = index
+                self.topRowIndex = i
+                self.cursorRowIndex = i
                 break
 
 def CellColor(prec, color, func):
@@ -348,7 +348,7 @@ class MapSheet(GalconSheet):
 
     def cycle_info(self):
         self.fieldToShow = self.fieldToShow[1:] + [self.fieldToShow[0]]
-        status('showing "%s"' % self.fieldToShow[0])
+        vd.status('showing "%s"' % self.fieldToShow[0])
 
     def reload(self):
         vd.g_client.Planets.reload()
@@ -397,4 +397,4 @@ class GameOptionsSheet(GalconSheet):
 PlanetsSheet.class_options.disp_column_sep = ''
 #PlanetsSheet.class_options.color_current_row = 'reverse white'
 
-GameOptionsSheet.addCommand('e', 'edit-option', 'status(g_client.get("/set_option", option=cursorRow[0], value=editCell(1))); reload()', 'edit game option')
+GameOptionsSheet.addCommand('e', 'edit-option', 'vd.status(g_client.get("/set_option", option=cursorRow[0], value=editCell(1))); reload()', 'edit game option')

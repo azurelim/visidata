@@ -118,11 +118,13 @@ class PandasSheet(Sheet):
             return int
         if kind == 'f':
             return float
+        if kind == 'b':  # real booleans, not text that bool() would call true
+            return bool
         if isinstance(dtype, pd.StringDtype):  # 'string', and 'str' since pandas 3
             return str
 
-        # bool, complex, and object have no VisiData equivalent; anytype passes
-        # the value through untouched rather than erroring on it
+        # complex, object, period and interval have no VisiData equivalent;
+        # anytype passes the value through untouched rather than erroring on it
         return anytype
 
     def describeMeta(self, srccol):
@@ -518,6 +520,9 @@ def test_dtype_to_type(vd):
     for cat in (pd.Series(['x'], dtype='category'),
                 pd.Series([1], dtype='int8').astype('category')):
         assert typeof(cat) is typeof(cat.dtype.categories)
+
+    assert typeof(pd.Series([True, False])) is bool
+    assert typeof(pd.Series([True, None], dtype='boolean')) is bool
 
     # no VisiData equivalent; anytype keeps the value rather than erroring on it
     assert typeof(pd.Series([{'a': 1}], dtype='object')) is anytype

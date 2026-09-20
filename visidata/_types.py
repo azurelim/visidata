@@ -109,6 +109,9 @@ vdtype(numtype, '')
 vdtype(str, '~', formatter=lambda _,v: v)
 vdtype(int, '#')
 vdtype(float, '%')
+# bool() is true for any non-empty string, so this suits columns that already
+# hold real booleans -- a pandas bool column, say -- rather than parsed text
+vdtype(bool, '✓', formatter=lambda _,v: str(v))
 vdtype(dict, '')
 vdtype(list, '')
 

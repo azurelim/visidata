@@ -109,11 +109,35 @@ vdtype(numtype, '')
 vdtype(str, '~', formatter=lambda _,v: v)
 vdtype(int, '#')
 vdtype(float, '%')
-# bool() is true for any non-empty string, so this suits columns that already
-# hold real booleans -- a pandas bool column, say -- rather than parsed text
-vdtype(bool, '✓', formatter=lambda _,v: str(v))
 vdtype(dict, '')
 vdtype(list, '')
+
+
+TRUTHY = frozenset('true t yes y on 1'.split())
+FALSY = frozenset('false f no n off 0'.split())
+
+
+def boolean(*args):
+    '''Boolean, reading the words people write rather than Python truthiness.
+
+    bool() calls every non-empty string true, which makes bool('False') a
+    trap for anything typed in or read out of a text file.'''
+    if not args:
+        return False
+
+    v = args[0]
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if not s or s in FALSY:
+            return False
+        if s in TRUTHY:
+            return True
+        raise ValueError('not a boolean: ' + v)
+
+    return bool(v)
+
+
+vdtype(boolean, '✓', formatter=lambda _,v: str(v), name='boolean')
 
 @VisiData.api
 def isNumeric(vd, col):
@@ -150,3 +174,24 @@ vd.addGlobals(anytype=anytype,
               numtype=numtype,
               vdtype=vdtype,
               deduceType=deduceType)
+
+
+def test_boolean(vd):
+    'bool() calls every non-empty string true, which makes bool("False") a trap.'
+    for s in ['False', 'false', 'FALSE', ' no ', 'n', '0', 'off', '']:
+        assert boolean(s) is False, s
+    for s in ['True', 'true', 'TRUE', ' yes ', 'y', '1', 'on']:
+        assert boolean(s) is True, s
+
+    assert boolean(True) is True
+    assert boolean(False) is False
+    assert boolean(1) is True
+    assert boolean(0) is False
+    assert boolean() is False
+
+    for junk in ['maybe', 'xyz', '2']:
+        try:
+            boolean(junk)
+            assert False, f'{junk!r} should not read as a boolean'
+        except ValueError:
+            pass

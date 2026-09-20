@@ -150,6 +150,7 @@ ColumnsSheet.addCommand('g~', 'type-string-selected', 'onlySelectedRows.type=str
 ColumnsSheet.addCommand('gz~', 'type-any-selected', 'onlySelectedRows.type=anytype', 'set type of selected source columns to anytype')
 ColumnsSheet.addCommand('gz%', 'type-floatsi-selected', 'onlySelectedRows.type=floatsi', 'set type of selected source columns to floatsi')
 ColumnsSheet.addCommand('', 'type-floatlocale-selected', 'onlySelectedRows.type=floatlocale', 'set type of selected source columns to float using system locale')
+ColumnsSheet.addCommand('', 'type-bool-selected', 'onlySelectedRows.type=boolean', 'set type of selected source columns to boolean')
 
 MetaSheet.options.header = 0
 

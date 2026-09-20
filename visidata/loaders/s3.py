@@ -17,6 +17,7 @@ from visidata import (
     Sheet,
     VisiData,
     asyncthread,
+    boolean,
     date,
     vd,
 )
@@ -104,7 +105,7 @@ class S3DirSheet(Sheet):
         ItemColumn("type"),
         ItemColumn("size", type=int),
         ItemColumn("modtime", "LastModified", type=date),
-        ItemColumn("latest", "IsLatest", type=bool),
+        ItemColumn("latest", "IsLatest", type=boolean),
         ItemColumn("version_id", "VersionId", type=str, width=0),
     ]
 

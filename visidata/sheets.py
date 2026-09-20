@@ -1307,6 +1307,7 @@ Sheet.addCommand('#', 'type-int', 'cursorCol.type = int', 'set type of current c
 Sheet.addCommand('z#', 'type-len', 'cursorCol.type = vlen', 'set type of current column to len')
 Sheet.addCommand('%', 'type-float', 'cursorCol.type = float', 'set type of current column to float')
 Sheet.addCommand('', 'type-floatlocale', 'cursorCol.type = floatlocale', 'set type of current column to float using system locale set in LC_NUMERIC')
+Sheet.addCommand('', 'type-bool', 'cursorCol.type = boolean', 'set type of current column to boolean')
 
 BaseSheet.addCommand('q', 'quit-sheet',  'vd.quit(sheet)', 'quit current sheet')
 BaseSheet.addCommand('Q', 'quit-sheet-free',  'quitAndReleaseMemory()', 'discard current sheet and free memory')
@@ -1371,6 +1372,7 @@ vd.addMenuItems('''
     Column > Type as > integer > type-int
     Column > Type as > float > type-float
     Column > Type as > locale float > type-floatlocale
+    Column > Type as > boolean > type-bool
     Column > Type as > length > type-len
     Column > Key > toggle current column > key-col
     Column > Key > unkey current column > key-col-off

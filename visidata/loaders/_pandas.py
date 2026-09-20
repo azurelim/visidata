@@ -1,6 +1,6 @@
 from functools import partial
 
-from visidata import VisiData, vd, Sheet, date, datedelta, anytype, Path, options, Column, asyncthread, Progress, undoAttrCopyFunc, run
+from visidata import VisiData, vd, Sheet, date, datedelta, boolean, anytype, Path, options, Column, asyncthread, Progress, undoAttrCopyFunc, run
 
 @VisiData.api
 def open_pandas(vd, p):
@@ -33,7 +33,7 @@ def save_dta(vd, p, *sheets):
     types = list()
     dispvals = next(vs.iterdispvals(format=True))
     for col,_ in dispvals.items():
-        if col.type in [bool, int, float]:
+        if col.type in [boolean, bool, int, float]:
             types.append(col.type)
         elif vd.isNumeric(col):
             types.append(float)
@@ -118,8 +118,8 @@ class PandasSheet(Sheet):
             return int
         if kind == 'f':
             return float
-        if kind == 'b':  # real booleans, not text that bool() would call true
-            return bool
+        if kind == 'b':
+            return boolean
         if isinstance(dtype, pd.StringDtype):  # 'string', and 'str' since pandas 3
             return str
 
@@ -539,7 +539,7 @@ def test_dtype_to_type(vd):
     except ImportError:
         return  # pandas is an optional dependency
 
-    from visidata import date, datedelta, anytype
+    from visidata import date, datedelta, boolean, anytype
 
     def typeof(series):
         return PandasSheet('t').dtype_to_type(series.dtype)
@@ -566,8 +566,8 @@ def test_dtype_to_type(vd):
                 pd.Series([1], dtype='int8').astype('category')):
         assert typeof(cat) is typeof(cat.dtype.categories)
 
-    assert typeof(pd.Series([True, False])) is bool
-    assert typeof(pd.Series([True, None], dtype='boolean')) is bool
+    assert typeof(pd.Series([True, False])) is boolean
+    assert typeof(pd.Series([True, None], dtype='boolean')) is boolean
 
     # no VisiData equivalent; anytype keeps the value rather than erroring on it
     assert typeof(pd.Series([{'a': 1}], dtype='object')) is anytype

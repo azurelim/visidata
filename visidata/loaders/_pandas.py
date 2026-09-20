@@ -371,9 +371,18 @@ class PandasSheet(Sheet):
         '''
 
         pd = vd.importExternal('pandas')
+        np = vd.importExternal('numpy')
+
+        # a plain bool column has no missing value, so astype would settle on a
+        # real False and the blank row would arrive carrying data. Left out, it
+        # stays object and the blank stays blank. The nullable boolean dtype
+        # does have NA, so it keeps its type.
+        dtypes = {c: dt for c, dt in self.df.dtypes.items()
+                  if not (isinstance(dt, np.dtype) and dt.kind == 'b')}
+
         return pd.DataFrame({
             col: [None] * n for col in self.df.columns
-        }).astype(self.df.dtypes.to_dict(), errors='ignore')
+        }).astype(dtypes, errors='ignore')
 
     def addRows(self, rows, index=None, undo=True):
         pd = vd.importExternal('pandas')
@@ -649,3 +658,31 @@ def test_reload_leaves_source_alone(vd):
 
     assert list(df.columns) == before, 'source DataFrame was renamed'
     assert [c.name for c in vs.visibleCols] == ['0', '1'], 'sheet still needs str names'
+
+
+def test_newRows_are_blank(vd):
+    '''A new row must be blank in every column.
+
+    A plain bool column cannot hold a missing value, so astype turned the
+    None into False and adding a blank row invented data. The nullable
+    boolean dtype has NA and is left alone.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    df = pd.DataFrame({
+        'b': pd.Series([True, False]),
+        'bn': pd.Series([True, False], dtype='boolean'),
+        'i': pd.Series([1, 2], dtype='int64'),
+        'f': pd.Series([1.0, 2.0]),
+    })
+    vs = PandasSheet('t', source=df)
+    vs.reload()
+    vd.sync()
+
+    blank = vs.newRows(1).iloc[0]
+    for name in df.columns:
+        v = blank[name]
+        assert v is None or v is pd.NA or (isinstance(v, float) and v != v), \
+            f'{name} invented {v!r} for a blank row'

@@ -219,9 +219,14 @@ class PandasSheet(Sheet):
             except ValueError as err:
                 vd.fail('error building pandas DataFrame from source data: %s' % err)
 
-        # reset the index here
+        # Rows are addressed by position, so the index has to become a
+        # RangeIndex -- but dropping it threw away whatever it held. Moving it
+        # into columns keeps a DatetimeIndex, or any other meaningful index,
+        # available instead of losing it silently.
+        index_cols = []
         if type(df.index) is not pd.RangeIndex:
-            df = df.reset_index(drop=True)
+            index_cols = [str(n) if n is not None else 'index' for n in df.index.names]
+            df = df.reset_index()
 
         # VisiData assumes string column names but pandas does not. Forcing string
         # columns at load-time avoids various errors later.
@@ -242,8 +247,15 @@ class PandasSheet(Sheet):
                 expr=col
             ))
 
-        if self.columns[0].name == 'index': # if the df contains an index column
-            self.column('index').hide()
+        # the columns the index moved into, plus a leading 'index' a source may
+        # have carried in already: present to unhide, but out of the way
+        colnames = [c.name for c in self.columns]
+        hide = set(index_cols)
+        if colnames and colnames[0] == 'index':
+            hide.add('index')
+        for name in hide:
+            if name in colnames:
+                self.column(name).hide()
 
         self.rows = DataFrameAdapter(df)
         self._selectedMask = pd.Series(False, index=df.index)
@@ -761,3 +773,27 @@ def test_deleteBy_keeps_selection(vd):
 
     assert vs.nSelectedRows == 2, 'deleting an unrelated row cleared the selection'
     assert [r.a for r in vs.selectedRows] == [3, 4]
+
+
+def test_reload_keeps_the_index(vd):
+    '''A meaningful index must not vanish on load.
+
+    Rows are addressed by a RangeIndex, so a DatetimeIndex cannot stay as
+    the index -- but dropping it threw the values away. Moving it into a
+    column keeps them, hidden, where reload already expects such a column.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    idx = pd.date_range('2020-01-01', periods=3, name='when')
+    df = pd.DataFrame({'a': [1, 2, 3]}, index=idx)
+
+    vs = PandasSheet('t', source=df)
+    vs.reload()
+    vd.sync()
+
+    assert 'when' in vs.df.columns, 'the index was thrown away'
+    assert list(vs.df['when']) == list(idx)
+    assert [c.name for c in vs.visibleCols] == ['a'], 'it belongs out of the way'
+    assert df.index.equals(idx), 'and the caller keeps its own index'

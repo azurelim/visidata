@@ -225,7 +225,12 @@ class PandasSheet(Sheet):
 
         # VisiData assumes string column names but pandas does not. Forcing string
         # columns at load-time avoids various errors later.
-        df.columns = df.columns.astype(str)
+        if not all(isinstance(c, str) for c in df.columns):
+            # renaming in place would rewrite the caller's own frame, so take a
+            # shallow copy; frames that already have str names are left alone
+            # and stay the very object the caller passed in
+            df = df.copy(deep=False)
+            df.columns = df.columns.astype(str)
 
         self.columns = []
         for col in (c for c in df.columns if not c.startswith("__vd_")):
@@ -622,3 +627,25 @@ def test_missing_values_are_null(vd):
 
         present = c.getTypedValue(vs.rows[0])
         assert not isinstance(present, TypedWrapper), f'{c.name} lost its value'
+
+
+def test_reload_leaves_source_alone(vd):
+    '''Opening a DataFrame must not rewrite it.
+
+    Column names are forced to str at load time, and with a RangeIndex
+    nothing had copied the frame first, so merely viewing a df renamed its
+    integer columns in the caller's own object.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    df = pd.DataFrame({0: [1, 2], 1: [3, 4]})   # RangeIndex, integer column names
+    before = list(df.columns)
+
+    vs = PandasSheet('t', source=df)
+    vs.reload()
+    vd.sync()
+
+    assert list(df.columns) == before, 'source DataFrame was renamed'
+    assert [c.name for c in vs.visibleCols] == ['0', '1'], 'sheet still needs str names'

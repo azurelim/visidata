@@ -171,16 +171,26 @@ class PandasSheet(Sheet):
 
         https://pandas.pydata.org/pandas-docs/stable/user_guide/indexing.html#why-does-assignment-fail-when-using-chained-indexing
         '''
+        df = col.sheet.df
+
+        if val is None:
+            # int and bool cannot hold a gap, and pandas settles on float64 and
+            # NaN for them -- the column stops being integers at all. Widening
+            # to the nullable counterpart first keeps the width and the type.
+            blank = self.blank_dtype(df[col.expr].dtype)
+            if blank is not df[col.expr].dtype:
+                df[col.expr] = df[col.expr].astype(blank)
+
         try:
-            col.sheet.df.loc[row.name, col.expr] = val
+            df.loc[row.name, col.expr] = val
         except (ValueError, TypeError):
             # pandas <3 widened the column itself on assignment; pandas 3
             # raises TypeError and widens nothing, so do it explicitly or the
             # retry raises again and the edit is lost
             vd.warning(f'type of {val} does not match column `{col.name}`; changing type')
             col.type = anytype
-            col.sheet.df[col.expr] = col.sheet.df[col.expr].astype(object)
-            col.sheet.df.loc[row.name, col.expr] = val
+            df[col.expr] = df[col.expr].astype(object)
+            df.loc[row.name, col.expr] = val
         self.setModified()
 
     @asyncthread
@@ -831,3 +841,31 @@ def test_add_row_command_keeps_types(vd):
         v = blank[name]
         assert v is None or v is pd.NA or (isinstance(v, float) and v != v), \
             f'{name} arrived as {v!r}'
+
+
+def test_setValue_blank_keeps_the_column_numeric(vd):
+    '''Blanking a cell must not turn an int column into floats.
+
+    int64 cannot hold a gap, so pandas settles on float64 and NaN and the
+    whole column stops being integers. Int64 holds NA at the same width.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    df = pd.DataFrame({
+        'i': pd.Series([1, 2], dtype='int64'),
+        'b': pd.Series([True, False]),
+        'f': pd.Series([1.5, 2.5]),
+    })
+    vs = PandasSheet('t', source=df)
+    vd.sync(vs.reload())
+
+    for name in ('i', 'b', 'f'):
+        vd.sync(vs.column(name).setValues([vs.rows[0]], None))
+
+    assert vs.df.dtypes.astype(str).to_dict() == {
+        'i': 'Int64', 'b': 'boolean', 'f': 'float64',
+    }
+    assert list(vs.df['i'][1:]) == [2], 'the other values must survive'
+    assert vs.df['i'].iloc[0] is pd.NA

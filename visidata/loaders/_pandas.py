@@ -383,35 +383,50 @@ class PandasSheet(Sheet):
         '''
 
         pd = vd.importExternal('pandas')
-        np = vd.importExternal('numpy')
 
-        def blank_dtype(dt):
-            '''Return a dtype like *dt* that can also hold a missing value.
-
-            int and bool have none of their own: casting None to bool settles
-            on a real False, and to int it raises, leaving the column object.
-            Their nullable counterparts hold NA at the same width.'''
-            if not isinstance(dt, np.dtype):
-                return dt          # extension dtypes already have NA
-            if dt.kind == 'b':
-                return 'boolean'
-            if dt.kind == 'i':
-                return 'Int' + dt.name[3:]
-            if dt.kind == 'u':
-                return 'UInt' + dt.name[4:]
-            return dt
-
-        dtypes = {c: blank_dtype(dt) for c, dt in self.df.dtypes.items()}
+        dtypes = {c: self.blank_dtype(dt) for c, dt in self.df.dtypes.items()}
 
         return pd.DataFrame({
             col: [None] * n for col in self.df.columns
         }).astype(dtypes, errors='ignore')
 
+    def blank_dtype(self, dt):
+        '''Return a dtype like *dt* that can also hold a missing value.
+
+        int and bool have none of their own: casting None to bool settles on a
+        real False, and to int it raises, leaving the column object. Their
+        nullable counterparts hold NA at the same width.'''
+        np = vd.importExternal('numpy')
+
+        if not isinstance(dt, np.dtype):
+            return dt          # extension dtypes already have NA
+        if dt.kind == 'b':
+            return 'boolean'
+        if dt.kind == 'i':
+            return 'Int' + dt.name[3:]
+        if dt.kind == 'u':
+            return 'UInt' + dt.name[4:]
+        return dt
+
     def addRows(self, rows, index=None, undo=True):
         pd = vd.importExternal('pandas')
         if index is None:  # append; also makes the undo range below well-defined
             index = len(self.df)
-        self.df = pd.concat((self.df.iloc[0:index], pd.DataFrame(rows), self.df.iloc[index:]))
+        newdf = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(rows)
+
+        if len(newdf) and newdf.columns.empty:
+            # the `a` command and paste both build blanks with newRow(), which
+            # PandasSheet does not override: it returns an empty row that knows
+            # nothing of the columns, and concat would fill the gap with NaN
+            # and take int columns down to float with it
+            newdf = self.newRows(len(newdf))
+
+        # otherwise line the incoming rows up with this sheet's types
+        newdf = newdf.astype({c: self.blank_dtype(dt)
+                              for c, dt in self.df.dtypes.items()
+                              if c in newdf.columns}, errors='ignore')
+
+        self.df = pd.concat((self.df.iloc[0:index], newdf, self.df.iloc[index:]))
         self.df.index = pd.RangeIndex(self.nRows)
         self._checkSelectedIndex()
         if undo:
@@ -517,8 +532,7 @@ def test_addRows_append(vd):
         return  # pandas is an optional dependency
 
     vs = PandasSheet('t', source=pd.DataFrame({'a': [1, 2]}))
-    vs.reload()
-    vd.sync()
+    vd.sync(vs.reload())
 
     vs.addRows([{'a': 3}])
     assert vs.nRows == 3
@@ -589,8 +603,7 @@ def test_typed_values_survive(vd):
         'txt': pd.Series(['a', 'b'], dtype='string'),
     })
     vs = PandasSheet('t', source=df)
-    vs.reload()
-    vd.sync()
+    vd.sync(vs.reload())
 
     from visidata import date, datedelta
     assert {c.name: c.type for c in vs.visibleCols} == {
@@ -616,22 +629,18 @@ def test_setValue_widens_column(vd):
 
     df = pd.DataFrame({'n': pd.Series([1, 2], dtype='int32')})
     vs = PandasSheet('t', source=df)
-    vs.reload()
-    vd.sync()
+    vd.sync(vs.reload())
 
     col = vs.column('n')
-    col.setValues([vs.rows[0]], 'not a number')
-    vd.sync()   # setValues is asyncthread
+    vd.sync(col.setValues([vs.rows[0]], 'not a number'))
 
     assert list(vs.df['n']) == ['not a number', 2]
 
     # a value the column can still hold must not widen it
     df2 = pd.DataFrame({'n': pd.Series([1, 2], dtype='int32')})
     vs2 = PandasSheet('t2', source=df2)
-    vs2.reload()
-    vd.sync()
-    vs2.column('n').setValues([vs2.rows[0]], 99)
-    vd.sync()
+    vd.sync(vs2.reload())
+    vd.sync(vs2.column('n').setValues([vs2.rows[0]], 99))
     assert list(vs2.df['n']) == [99, 2]
     assert str(vs2.df['n'].dtype) == 'int32'
 
@@ -657,8 +666,7 @@ def test_missing_values_are_null(vd):
         's': pd.Series(['a', None], dtype='string'),
     })
     vs = PandasSheet('t', source=df)
-    vs.reload()
-    vd.sync()
+    vd.sync(vs.reload())
 
     for c in vs.visibleCols:
         missing = c.getTypedValue(vs.rows[1])
@@ -684,8 +692,7 @@ def test_reload_leaves_source_alone(vd):
     before = list(df.columns)
 
     vs = PandasSheet('t', source=df)
-    vs.reload()
-    vd.sync()
+    vd.sync(vs.reload())
 
     assert list(df.columns) == before, 'source DataFrame was renamed'
     assert [c.name for c in vs.visibleCols] == ['0', '1'], 'sheet still needs str names'
@@ -709,8 +716,7 @@ def test_newRows_are_blank(vd):
         'f': pd.Series([1.0, 2.0]),
     })
     vs = PandasSheet('t', source=df)
-    vs.reload()
-    vd.sync()
+    vd.sync(vs.reload())
 
     blank = vs.newRows(1).iloc[0]
     for name in df.columns:
@@ -738,8 +744,7 @@ def test_addRows_keeps_column_types(vd):
         's': pd.Series(['a', 'b'], dtype='string'),
     })
     vs = PandasSheet('t', source=df)
-    vs.reload()
-    vd.sync()
+    vd.sync(vs.reload())
     vs.addRows(vs.newRows(1), index=None, undo=False)
 
     assert vs.df.dtypes.astype(str).to_dict() == {
@@ -761,8 +766,7 @@ def test_deleteBy_keeps_selection(vd):
 
     df = pd.DataFrame({'a': [1, 2, 3, 4]})
     vs = PandasSheet('t', source=df)
-    vs.reload()
-    vd.sync()
+    vd.sync(vs.reload())
 
     vs.selectRow(vs.rows[2])
     vs.selectRow(vs.rows[3])
@@ -790,10 +794,40 @@ def test_reload_keeps_the_index(vd):
     df = pd.DataFrame({'a': [1, 2, 3]}, index=idx)
 
     vs = PandasSheet('t', source=df)
-    vs.reload()
-    vd.sync()
+    vd.sync(vs.reload())
 
     assert 'when' in vs.df.columns, 'the index was thrown away'
     assert list(vs.df['when']) == list(idx)
     assert [c.name for c in vs.visibleCols] == ['a'], 'it belongs out of the way'
     assert df.index.equals(idx), 'and the caller keeps its own index'
+
+
+def test_add_row_command_keeps_types(vd):
+    '''The `a` command must widen like addRows(newRows(n)) does.
+
+    add-row goes through newRow() singular, which PandasSheet does not
+    override, so the blank arrived as a plain dict and dragged int columns
+    down to float64 and bool ones to object.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    df = pd.DataFrame({
+        'i': pd.Series([1, 2], dtype='int64'),
+        'b': pd.Series([True, False]),
+        'f': pd.Series([1.0, 2.0]),
+    })
+    vs = PandasSheet('t', source=df)
+    vd.sync(vs.reload())
+
+    vs.addRows([vs.newRow()], index=vs.cursorRowIndex)   # exactly what `a` runs
+
+    assert vs.df.dtypes.astype(str).to_dict() == {
+        'i': 'Int64', 'b': 'boolean', 'f': 'float64',
+    }
+    blank = vs.df.iloc[vs.cursorRowIndex]
+    for name in df.columns:
+        v = blank[name]
+        assert v is None or v is pd.NA or (isinstance(v, float) and v != v), \
+            f'{name} arrived as {v!r}'

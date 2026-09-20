@@ -435,8 +435,16 @@ class PandasSheet(Sheet):
         pd = vd.importExternal('pandas')
         nRows = self.nRows
         vd.addUndo(setattr, self, 'df', self.df.copy())
-        self.df = self.df[~by]
+
+        keep = ~by
+        # carry the selection over the renumbering below; left alone,
+        # _checkSelectedIndex reads the new index as a different frame and
+        # drops every selection, including rows the delete never touched
+        mask = self._selectedMask[keep].reset_index(drop=True)
+
+        self.df = self.df[keep]
         self.df.index = pd.RangeIndex(self.nRows)
+        self._selectedMask = mask
         ndeleted = nRows - self.nRows
 
         self.setModified()
@@ -726,3 +734,30 @@ def test_addRows_keeps_column_types(vd):
         'i': 'Int32', 'u': 'UInt8', 'b': 'boolean', 'f': 'float64', 's': 'string',
     }
     assert list(vs.df['i'][:2]) == [1, 2], 'existing values must survive the widening'
+
+
+def test_deleteBy_keeps_selection(vd):
+    '''Deleting a row must not unselect the rows that survive it.
+
+    deleteBy renumbers the index, and _checkSelectedIndex reads any change
+    of index as the frame having been rebuilt underneath it and drops the
+    whole selection.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    df = pd.DataFrame({'a': [1, 2, 3, 4]})
+    vs = PandasSheet('t', source=df)
+    vs.reload()
+    vd.sync()
+
+    vs.selectRow(vs.rows[2])
+    vs.selectRow(vs.rows[3])
+    assert vs.nSelectedRows == 2
+
+    vs.deleteBy(vs.df['a'] == 1)     # delete a row that is not selected
+    vs._checkSelectedIndex()
+
+    assert vs.nSelectedRows == 2, 'deleting an unrelated row cleared the selection'
+    assert [r.a for r in vs.selectedRows] == [3, 4]

@@ -1,6 +1,6 @@
 from functools import partial
 
-from visidata import VisiData, vd, Sheet, date, anytype, Path, options, Column, asyncthread, Progress, undoAttrCopyFunc, run
+from visidata import VisiData, vd, Sheet, date, datedelta, anytype, Path, options, Column, asyncthread, Progress, undoAttrCopyFunc, run
 
 @VisiData.api
 def open_pandas(vd, p):
@@ -75,6 +75,11 @@ class DataFrameAdapter:
             raise AttributeError(f"'{self.__class__.__name__}' has no attribute '{k}'")
         return getattr(self.df, k)
 
+# pandas' missing-value sentinels, bound once pandas is imported; getValue runs
+# per cell, so this avoids reaching for the module on every lookup
+_NA = _NAT = object()
+
+
 # source=DataFrame
 class PandasSheet(Sheet):
     '''Sheet sourced from a pandas.DataFrame
@@ -91,19 +96,33 @@ class PandasSheet(Sheet):
     '''
 
     def dtype_to_type(self, dtype):
-        np = vd.importExternal('numpy')
-        # Find the underlying numpy dtype for any pandas extension dtypes
-        dtype = getattr(dtype, 'numpy_dtype', dtype)
-        try:
-            if np.issubdtype(dtype, np.integer):
-                return int
-            if np.issubdtype(dtype, np.floating):
-                return float
-            if np.issubdtype(dtype, np.datetime64):
-                return date
-        except TypeError:
-            # For categoricals and other pandas-defined dtypes
-            pass
+        '''Return the VisiData type closest to pandas *dtype*.
+
+        Discriminating on .kind covers numpy and pandas extension dtypes
+        alike, including the timezone-aware and arrow-backed ones that
+        np.issubdtype raises on.'''
+        pd = vd.importExternal('pandas')
+
+        if hasattr(dtype, 'categories'):  # the categories carry the real type
+            return self.dtype_to_type(dtype.categories.dtype)
+
+        kind = getattr(dtype, 'kind', '')
+
+        if kind == 'm':
+            # numpy reports timedelta64 as an integer subtype, so this has to
+            # come first or durations end up typed as int and error on use
+            return datedelta
+        if kind == 'M':  # naive and tz-aware alike
+            return date
+        if kind == 'i' or kind == 'u':
+            return int
+        if kind == 'f':
+            return float
+        if isinstance(dtype, pd.StringDtype):  # 'string', and 'str' since pandas 3
+            return str
+
+        # bool, complex, and object have no VisiData equivalent; anytype passes
+        # the value through untouched rather than erroring on it
         return anytype
 
     def describeMeta(self, srccol):
@@ -135,7 +154,12 @@ class PandasSheet(Sheet):
 
     def getValue(self, col, row):
         '''Look up column values in the underlying DataFrame.'''
-        return col.sheet.df.loc[row.name, col.expr]
+        v = col.sheet.df.loc[row.name, col.expr]
+        # NA and NaT are not None, so wrapply() would hand them to the column
+        # type and turn a missing value into an error instead of a null
+        if v is _NA or v is _NAT:
+            return None
+        return v
 
     def setValue(self, col, row, val):
         '''
@@ -147,15 +171,23 @@ class PandasSheet(Sheet):
         '''
         try:
             col.sheet.df.loc[row.name, col.expr] = val
-        except ValueError:
+        except (ValueError, TypeError):
+            # pandas <3 widened the column itself on assignment; pandas 3
+            # raises TypeError and widens nothing, so do it explicitly or the
+            # retry raises again and the edit is lost
             vd.warning(f'type of {val} does not match column `{col.name}`; changing type')
             col.type = anytype
+            col.sheet.df[col.expr] = col.sheet.df[col.expr].astype(object)
             col.sheet.df.loc[row.name, col.expr] = val
         self.setModified()
 
     @asyncthread
     def reload(self):
         pd = vd.importExternal('pandas')
+
+        global _NA, _NAT
+        _NA, _NAT = pd.NA, pd.NaT
+
         df = None
         if isinstance(self.source, pd.DataFrame):
             df = self.source
@@ -448,3 +480,140 @@ def test_addRows_append(vd):
     with patch.object(vd, 'addUndo') as m:
         vs.addRows([{'a': 4}])
     assert m.call_args[0][1] == range(3, 4), 'undo must cover only the added rows'
+
+
+def test_dtype_to_type(vd):
+    '''Every pandas dtype maps to the closest VisiData type.
+
+    getTypedValue() calls the type on the raw value, so a mapping is only
+    correct if the type actually accepts what the column holds.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return  # pandas is an optional dependency
+
+    from visidata import date, datedelta, anytype
+
+    def typeof(series):
+        return PandasSheet('t').dtype_to_type(series.dtype)
+
+    # numpy says timedelta64 is an integer subtype, so this must be tested first
+    assert typeof(pd.to_timedelta([1, 2], unit='D')) is datedelta
+    assert typeof(pd.Series(pd.to_datetime(['2020-01-01']))) is date
+    assert typeof(pd.Series(pd.to_datetime(['2020-01-01'], utc=True))) is date
+
+    assert typeof(pd.Series([1, 2], dtype='int32')) is int
+    assert typeof(pd.Series([1, None], dtype='Int64')) is int
+    assert typeof(pd.Series([1.5], dtype='float32')) is float
+    assert typeof(pd.Series([1.5, None], dtype='Float64')) is float
+
+    assert typeof(pd.Series(['a'], dtype='string')) is str
+
+    # pandas 3 gives a plain text column the str dtype; pandas 2 leaves it object
+    plain_text = pd.Series(['a'])
+    assert typeof(plain_text) is (str if isinstance(plain_text.dtype, pd.StringDtype) else anytype)
+
+    # a category takes the type of whatever its categories are made of, which
+    # differs between pandas versions for text
+    for cat in (pd.Series(['x'], dtype='category'),
+                pd.Series([1], dtype='int8').astype('category')):
+        assert typeof(cat) is typeof(cat.dtype.categories)
+
+    # no VisiData equivalent; anytype keeps the value rather than erroring on it
+    assert typeof(pd.Series([{'a': 1}], dtype='object')) is anytype
+    assert typeof(pd.Series([1 + 2j])) is anytype
+
+
+def test_typed_values_survive(vd):
+    'A mapped type must not turn its own column into error values.'
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    from visidata import TypedWrapper
+
+    df = pd.DataFrame({
+        'dur': pd.to_timedelta([1, 2], unit='D'),
+        'tz': pd.to_datetime(['2020-01-01', '2020-01-02'], utc=True),
+        'txt': pd.Series(['a', 'b'], dtype='string'),
+    })
+    vs = PandasSheet('t', source=df)
+    vs.reload()
+    vd.sync()
+
+    from visidata import date, datedelta
+    assert {c.name: c.type for c in vs.visibleCols} == {
+        'dur': datedelta, 'tz': date, 'txt': str,
+    }, 'reload() runs in a thread, so a failure there leaves columns untyped'
+
+    for c in vs.visibleCols:
+        for r in vs.rows:
+            v = c.getTypedValue(r)
+            assert not isinstance(v, TypedWrapper), f'{c.name} typed to {v!r}'
+
+
+def test_setValue_widens_column(vd):
+    '''Editing a cell with a value the dtype cannot hold widens the column.
+
+    Older pandas widened silently on assignment and raised ValueError only
+    sometimes; pandas 3 raises TypeError and widens nothing, so the column has
+    to be cast before the retry or the edit is simply lost.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    df = pd.DataFrame({'n': pd.Series([1, 2], dtype='int32')})
+    vs = PandasSheet('t', source=df)
+    vs.reload()
+    vd.sync()
+
+    col = vs.column('n')
+    col.setValues([vs.rows[0]], 'not a number')
+    vd.sync()   # setValues is asyncthread
+
+    assert list(vs.df['n']) == ['not a number', 2]
+
+    # a value the column can still hold must not widen it
+    df2 = pd.DataFrame({'n': pd.Series([1, 2], dtype='int32')})
+    vs2 = PandasSheet('t2', source=df2)
+    vs2.reload()
+    vd.sync()
+    vs2.column('n').setValues([vs2.rows[0]], 99)
+    vd.sync()
+    assert list(vs2.df['n']) == [99, 2]
+    assert str(vs2.df['n'].dtype) == 'int32'
+
+
+def test_missing_values_are_null(vd):
+    '''pandas NA and NaT must read as null, not as errors.
+
+    Neither is None, so wrapply() passed them straight to the column type,
+    where int(NA) and date(NaT) raise -- every missing value in a nullable,
+    datetime or timedelta column became an error cell.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    from visidata import TypedExceptionWrapper, TypedWrapper
+
+    df = pd.DataFrame({
+        'i': pd.Series([1, None], dtype='Int64'),
+        'f': pd.Series([1.5, None], dtype='Float64'),
+        'd': pd.Series(pd.to_datetime(['2020-01-01', None])),
+        't': pd.to_timedelta([1, None], unit='D'),
+        's': pd.Series(['a', None], dtype='string'),
+    })
+    vs = PandasSheet('t', source=df)
+    vs.reload()
+    vd.sync()
+
+    for c in vs.visibleCols:
+        missing = c.getTypedValue(vs.rows[1])
+        assert not isinstance(missing, TypedExceptionWrapper), f'{c.name}: {missing!r}'
+        assert isinstance(missing, TypedWrapper), f'{c.name} did not read as null'
+
+        present = c.getTypedValue(vs.rows[0])
+        assert not isinstance(present, TypedWrapper), f'{c.name} lost its value'

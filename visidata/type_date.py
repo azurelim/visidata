@@ -109,6 +109,14 @@ class date(datetime.datetime):
 
 
 class datedelta(datetime.timedelta):
+    def __new__(cls, *args, **kwargs):
+        # timedelta's own constructor takes numbers, so an existing duration
+        # (a pandas Timedelta, say) has to be unpacked rather than passed on
+        if len(args) == 1 and not kwargs and isinstance(args[0], datetime.timedelta):
+            td = args[0]
+            return super().__new__(cls, td.days, td.seconds, td.microseconds)
+        return super().__new__(cls, *args, **kwargs)
+
     def __float__(self):
         return self.total_seconds()
 

@@ -373,12 +373,23 @@ class PandasSheet(Sheet):
         pd = vd.importExternal('pandas')
         np = vd.importExternal('numpy')
 
-        # a plain bool column has no missing value, so astype would settle on a
-        # real False and the blank row would arrive carrying data. Left out, it
-        # stays object and the blank stays blank. The nullable boolean dtype
-        # does have NA, so it keeps its type.
-        dtypes = {c: dt for c, dt in self.df.dtypes.items()
-                  if not (isinstance(dt, np.dtype) and dt.kind == 'b')}
+        def blank_dtype(dt):
+            '''Return a dtype like *dt* that can also hold a missing value.
+
+            int and bool have none of their own: casting None to bool settles
+            on a real False, and to int it raises, leaving the column object.
+            Their nullable counterparts hold NA at the same width.'''
+            if not isinstance(dt, np.dtype):
+                return dt          # extension dtypes already have NA
+            if dt.kind == 'b':
+                return 'boolean'
+            if dt.kind == 'i':
+                return 'Int' + dt.name[3:]
+            if dt.kind == 'u':
+                return 'UInt' + dt.name[4:]
+            return dt
+
+        dtypes = {c: blank_dtype(dt) for c, dt in self.df.dtypes.items()}
 
         return pd.DataFrame({
             col: [None] * n for col in self.df.columns
@@ -686,3 +697,32 @@ def test_newRows_are_blank(vd):
         v = blank[name]
         assert v is None or v is pd.NA or (isinstance(v, float) and v != v), \
             f'{name} invented {v!r} for a blank row'
+
+
+def test_addRows_keeps_column_types(vd):
+    '''Adding a blank row must not drop int and bool columns to object.
+
+    Neither dtype has a missing value, so a blank row used to widen them all
+    the way to object and lose the numeric and boolean semantics with it.
+    The nullable counterparts hold NA at the same width.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    df = pd.DataFrame({
+        'i': pd.Series([1, 2], dtype='int32'),
+        'u': pd.Series([1, 2], dtype='uint8'),
+        'b': pd.Series([True, False]),
+        'f': pd.Series([1.0, 2.0]),
+        's': pd.Series(['a', 'b'], dtype='string'),
+    })
+    vs = PandasSheet('t', source=df)
+    vs.reload()
+    vd.sync()
+    vs.addRows(vs.newRows(1), index=None, undo=False)
+
+    assert vs.df.dtypes.astype(str).to_dict() == {
+        'i': 'Int32', 'u': 'UInt8', 'b': 'boolean', 'f': 'float64', 's': 'string',
+    }
+    assert list(vs.df['i'][:2]) == [1, 2], 'existing values must survive the widening'

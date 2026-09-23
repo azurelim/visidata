@@ -72,6 +72,8 @@ setup(
     author="Saul Pwanson",
     python_requires=">=3.8",
     author_email="visidata@saul.pw",
+    maintainer="David Lim",
+    maintainer_email="azure.david.lim@gmail.com",
     url="https://visidata.org",
     download_url="https://github.com/saulpw/visidata/tarball/" + __version__,
     scripts=["bin/vd2to3.vdx", "bin/vdx"],

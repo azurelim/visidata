@@ -3,8 +3,9 @@
 __version__ = '3.5.2'
 __version_info__ = 'VisiData v' + __version__
 __author__ = 'Saul Pwanson <vd@saul.pw>'
+__maintainer__ = 'David Lim <azure.david.lim@gmail.com>'  # this fork
 __status__ = 'Production/Stable'
-__copyright__ = 'Copyright (c) 2016-2024 ' + __author__
+__copyright__ = 'Copyright (c) 2016-2024 ' + __author__ + '; fork modifications (c) 2026 David Lim'
 
 
 class EscapeException(BaseException):

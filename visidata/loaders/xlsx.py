@@ -45,7 +45,8 @@ class XlsxIndexSheet(IndexSheet):
 class XlsxSheet(SequenceSheet):
     # rowdef: AttrDict of column_letter to cell
     colorizers = [
-        CellColorizer(5, None, lambda s,c,r,v: c and r and s.colorize_xlsx_cell(c,r))
+        # skip selected rows: at this precedence the cell colors would hide the selection
+        CellColorizer(5, None, lambda s,c,r,v: c and r and not s.isSelected(r) and s.colorize_xlsx_cell(c,r))
     ]
     def setCols(self, headerrows):
         vd.importExternal('openpyxl')
@@ -214,10 +215,16 @@ def colorize_xlsx_cell(sheet, col, row):
     fg = sheet.xlsx_color_to_xterm256(fg)
     bg = sheet.xlsx_color_to_xterm256(bg)
 
-    if bg == '-1' or fg == '-1':
-        fg, bg = '-1', '-1'
+    # A white fill is how Excel draws its default background, so it is no
+    # color at all: let the terminal theme show through instead of painting
+    # the whole sheet white.  The font goes with it, since Excel's default dark
+    # text would be unreadable on a dark terminal.
+    if bg in ('-1', XLSX_WHITE) or fg == '-1':
+        return ''
 
     return f'{fg} on {bg}'
+
+XLSX_WHITE = rgb_to_attr(255, 255, 255)
 
 @XlsxSheet.api
 def xlsx_color_to_xterm256(sheet, color) -> str:
@@ -302,3 +309,70 @@ def tint_luminance(tint, lum):
         return int(round(lum * (1.0 + tint)))
     else:
         return int(round(lum * (1.0 - tint) + (HLSMAX - HLSMAX * (1.0 - tint))))
+
+
+def _colorSheet(vd, tmpdir):
+    '''Return a loaded XlsxSheet whose row 2 has: A white theme fill (what
+    Excel writes for a "white" background), B no fill, C a red rgb fill,
+    D a light grey rgb fill.  Every font is Excel's default dark text.'''
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.styles.colors import Color
+    from visidata import Path
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(['A', 'B', 'C', 'D'])
+    ws.append(['a', 'b', 'c', 'd'])
+    ws['A2'].fill = PatternFill('solid', fgColor=Color(theme=0))
+    ws['C2'].fill = PatternFill('solid', fgColor='FFFF0000')
+    ws['D2'].fill = PatternFill('solid', fgColor='FFF2F2F2')
+    for c in ws[2]:
+        c.font = Font(color=Color(theme=1))
+    p = f'{tmpdir}/colors.xlsx'
+    wb.save(p)
+
+    idx = vd.openSource(Path(p))
+    vd.sync(idx.reload())
+    vs = idx.rows[0]
+    vd.sync(vs.reload())
+    return vs
+
+
+def test_white_fill_is_no_color(vd):
+    '''A white fill is Excel's default background, so it gets no color and the
+    terminal theme shows through; dark default text is dropped with it, or it
+    would be unreadable on a dark terminal.  Real fills keep their colors.'''
+    import tempfile
+    try:
+        import openpyxl  # noqa: F401
+    except ImportError:
+        return  # openpyxl is an optional dependency
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        vs = _colorSheet(vd, tmpdir)
+        row = vs.rows[0]
+        colors = {c.name: vs.colorize_xlsx_cell(c, row) for c in vs.visibleCols}
+        assert colors['A'] == '', colors
+        assert colors['B'] == '', colors
+        assert colors['C'].endswith(' on 196'), colors
+        assert colors['D'].endswith(' on 255'), colors
+
+
+def test_selection_beats_cell_color(vd):
+    'A selected row shows the selection color, not the xlsx cell colors.'
+    import tempfile
+    try:
+        import openpyxl  # noqa: F401
+    except ImportError:
+        return
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        vs = _colorSheet(vd, tmpdir)
+        row = vs.rows[0]
+        col = vs.column('C')
+        colorizer = XlsxSheet.colorizers[0]
+        assert colorizer.func(vs, col, row, None)
+
+        vs.selectRow(row)
+        assert not colorizer.func(vs, col, row, None)

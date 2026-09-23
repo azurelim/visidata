@@ -13,6 +13,7 @@ Guide to what each file covers, so it's clear which files to update when user-fa
 ## User Guides
 
 - index.md: Getting started, links to demos and tutorials
+- cheatsheet.md: Quick reference of keybindings, CLI options and common recipes (Indonesian)
 - loading.md: Specifying source files, piping data in
 - usage.md: Loading files, exiting, specifying file types
 - navigate.md: Movement commands, vim-style keys, scrolling, searching

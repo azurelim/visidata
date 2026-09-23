@@ -412,6 +412,8 @@ Lihat [macros.md](macros.md) dan [save-restore.md](save-restore.md).
 | `Ctrl+T` | Threads | proses yang sedang berjalan |
 | `Ctrl+Y` / `zCtrl+Y` | Python object | lihat baris / sel sebagai objek Python |
 
+Dari Python, `vd.view(df)` membuka DataFrame pandas/polars sebagai tabel; untuk polars, `sheet.df` mengembalikan hasil edit.  Lihat [formats.md](formats.md#dataframes).
+
 **DirSheet** (`vd folder/`): `Enter` buka file, `gEnter` buka semua file
 terpilih, `` ` `` ke folder induk, `Ctrl+O` buka di `$EDITOR`.
 

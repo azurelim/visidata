@@ -118,6 +118,7 @@ setup(
             "odfpy",
             "openpyxl",
             "pandas>=1.5.3",
+            "polars",
             "pyarrow",
             "pyconll",
             "pypng",

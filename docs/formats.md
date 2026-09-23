@@ -207,6 +207,22 @@ vd data.parquet -f pandas
 
 This should similarly work for any format that has a `pandas.read_format()` function.
 
+### DataFrames from Python {#dataframes}
+
+From Python, `vd.view(obj)` (or `PyobjSheet(name, source=obj)`) opens a DataFrame as a table rather than as a list of its attributes:
+
+- a **pandas** DataFrame or Series opens as a `PandasSheet`
+- a **polars** DataFrame, Series or LazyFrame opens as a `PolarsSheet`; a LazyFrame is collected first
+
+Polars frames are immutable, so edits stay on the sheet.  After quitting, `sheet.df` is a new polars DataFrame of the current rows in the source schema.  An edit that no longer fits its column's dtype widens that column, with a warning, instead of becoming a null.
+
+~~~
+import polars as pl, visidata
+vs = visidata.PolarsSheet('data', source=pl.read_parquet('data.parquet'))
+visidata.run(vs)
+edited = vs.df
+~~~
+
 ## [VisiData Internal Formats](../internal_formats) (.vd, .vdj, .vdx, .vds) {#vd}
 
 - .vd/vdj/.vdx are command log formats suitable for VisiData scripts and macros

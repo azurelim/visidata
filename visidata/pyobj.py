@@ -12,6 +12,11 @@ vd.option('default_sample_size', 100, 'number of rows to sample for regex.split 
 vd.option('fmt_expand_dict', '%s.%s', 'format str to use for names of columns expanded from dict (colname, key)') #1457
 vd.option('fmt_expand_list', '%s[%s]', 'format str to use for names of columns expanded from list (colname, index)')
 
+# Loaders append fn(pyobj, *names, **kwargs) -> Sheet or None, to open objects
+# of their library (a DataFrame, say) as a table instead of as attributes.
+# A factory must not import its library: check sys.modules instead.
+vd.pyobjSheetFactories = []
+
 
 class PythonSheet(Sheet):
     def openRow(self, row):
@@ -185,7 +190,13 @@ class PyobjSheet(PythonSheet):
         pyobj=kwargs.get('source', object())
         if pyobj is None:
             return None
-        elif isinstance(pyobj, numbers.Number):
+
+        for factory in vd.pyobjSheetFactories:
+            vs = factory(pyobj, *names, **kwargs)
+            if vs is not None:
+                return vs
+
+        if isinstance(pyobj, numbers.Number):
             return PythonAtomSheet(*names, source=pyobj)
         elif isinstance(pyobj, (list, tuple)):
             if getattr(pyobj, '_fields', None):  # list of namedtuple

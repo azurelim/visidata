@@ -1,3 +1,4 @@
+import sys
 from functools import partial
 
 from visidata import VisiData, vd, Sheet, date, datedelta, boolean, anytype, Path, options, Column, asyncthread, Progress, undoAttrCopyFunc, run
@@ -496,6 +497,20 @@ class PandasSheet(Sheet):
 @VisiData.global_api
 def view_pandas(vd, df):
     run(PandasSheet('', source=df))
+
+
+def pandasSheetFactory(pyobj, *names, **kwargs):
+    'Open pandas frames and series as a PandasSheet; see PyobjSheet.'
+    pd = sys.modules.get('pandas')  # if pandas was never imported, pyobj cannot be one of its types
+    if pd is None:
+        return None
+    if isinstance(pyobj, pd.Series):
+        kwargs['source'] = pyobj.to_frame()
+        return PandasSheet(*names, **kwargs)
+    if isinstance(pyobj, pd.DataFrame):
+        return PandasSheet(*names, **kwargs)
+
+vd.pyobjSheetFactories.append(pandasSheetFactory)
 
 
 # Override with vectorized implementations

@@ -3,6 +3,7 @@ python-dateutil     # date type
 # optional dependencies
 pandas>=1.5.3; python_version >= '3.11' # dta (Stata)
 pandas>=1.0.5; python_version < '3.11'  # dta (Stata)
+polars              # PolarsSheet for in-process polars frames
 requests            # http
 lxml                # html/xml
 openpyxl>= 2.4      # xlsx

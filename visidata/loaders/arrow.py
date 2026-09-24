@@ -1,3 +1,4 @@
+import sys
 from collections import defaultdict
 
 from visidata import Sheet, VisiData, TypedWrapper, anytype, date, vlen, Column, vd
@@ -60,12 +61,12 @@ class ArrowSheet(Sheet):
     def iterload(self):
         pa = vd.importExternal('pyarrow')
 
-        try:
-            with pa.OSFile(str(self.source), 'rb') as fp:
-                self.coldata = pa.ipc.open_file(fp).read_all()
-        except pa.lib.ArrowInvalid:
-            with pa.OSFile(str(self.source), 'rb') as fp:
-                self.coldata = pa.ipc.open_stream(fp).read_all()
+        if isinstance(self.source, pa.Table):
+            self.coldata = self.source
+        elif isinstance(self.source, pa.RecordBatch):
+            self.coldata = pa.Table.from_batches([self.source])
+        else:
+            self.coldata = self.read_ipc(pa)
 
         self.columns = []
         for colnum, col in enumerate(self.coldata):
@@ -77,6 +78,24 @@ class ArrowSheet(Sheet):
 
         for rownum in range(max(len(c) for c in self.coldata)):
             yield [rownum]
+
+    def read_ipc(self, pa):
+        'Return the pyarrow Table in the Arrow IPC file or stream at the source path.'
+        try:
+            with pa.OSFile(str(self.source), 'rb') as fp:
+                return pa.ipc.open_file(fp).read_all()
+        except pa.lib.ArrowInvalid:
+            with pa.OSFile(str(self.source), 'rb') as fp:
+                return pa.ipc.open_stream(fp).read_all()
+
+
+def arrowSheetFactory(pyobj, *names, **kwargs):
+    'Open a pyarrow Table or RecordBatch as an ArrowSheet; see PyobjSheet.'
+    pa = sys.modules.get('pyarrow')  # if pyarrow was never imported, pyobj cannot be one of its types
+    if pa and isinstance(pyobj, (pa.Table, pa.RecordBatch)):
+        return ArrowSheet(*names, **kwargs)
+
+vd.pyobjSheetFactories.append(arrowSheetFactory)
 
 
 @VisiData.api
@@ -124,3 +143,21 @@ def save_arrow(vd, p, sheet, streaming=False):
 @VisiData.api
 def save_arrows(vd, p, sheet):
     return vd.save_arrow(p, sheet, streaming=True)
+
+
+def test_pyobj_dispatch_arrow(vd):
+    'A pyarrow Table or RecordBatch opens as a typed table.'
+    from visidata import PyobjSheet
+    try:
+        import pyarrow as pa
+    except ImportError:
+        return  # pyarrow is an optional dependency
+
+    for obj in (pa.table({'a': [1, 2], 'b': ['x', None]}),
+                pa.record_batch({'a': [1, 2], 'b': ['x', None]})):
+        vs = PyobjSheet('t', source=obj)
+        assert type(vs) is ArrowSheet, type(obj)
+        vd.sync(vs.reload())
+        assert [(c.name, c.type) for c in vs.columns] == [('a', int), ('b', anytype)]
+        assert [vs.column('a').getValue(r) for r in vs.rows] == [1, 2]
+        assert vs.column('b').getValue(vs.rows[1]) is None

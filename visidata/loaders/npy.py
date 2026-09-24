@@ -1,3 +1,5 @@
+import sys
+
 from visidata import VisiData, vd, Sheet, date, anytype, options, Column, ItemColumn, Progress, vlen, PyobjSheet, TypedWrapper
 from itertools import chain
 
@@ -58,6 +60,14 @@ class NpySheet(Sheet):
                     self.addColumn(ItemColumn('', i, width=8, type=ctype), index=i)
         else:
             vd.fail(f"too many dimensions in shape {self.npy.shape}")
+
+def npySheetFactory(pyobj, *names, **kwargs):
+    'Open a 1-D, 2-D or structured numpy array as an NpySheet; see PyobjSheet.'
+    np = sys.modules.get('numpy')  # if numpy was never imported, pyobj cannot be an ndarray
+    if np and isinstance(pyobj, np.ndarray) and pyobj.ndim in (1, 2):
+        return NpySheet(*names, npy=pyobj, **kwargs)
+
+vd.pyobjSheetFactories.append(npySheetFactory)
 
 def _guess_type(shape, fmt):
     if shape:
@@ -126,3 +136,34 @@ def save_npy(vd, p, sheet):
     arr = np.array(data, dtype=dtype)
     with p.open_bytes(mode='w') as outf:
         np.save(outf, arr, allow_pickle=bool(sheet.options.npy_allow_pickle))
+
+
+def test_pyobj_dispatch_ndarray(vd):
+    '''A 1-D, 2-D or structured numpy array opens as a table; an array with
+    more dimensions than a table can show stays a Python object.'''
+    try:
+        import numpy as np
+    except ImportError:
+        return  # numpy is an optional dependency
+
+    def load(arr):
+        vs = PyobjSheet('t', source=arr)
+        vd.sync(vs.reload())
+        return vs
+
+    vs = load(np.array([1.5, 2.5]))
+    assert type(vs) is NpySheet
+    assert [c.type for c in vs.columns] == [float]
+    assert [vs.columns[0].getValue(r) for r in vs.rows] == [1.5, 2.5]
+
+    vs = load(np.array([[1, 2], [3, 4]]))
+    assert type(vs) is NpySheet
+    assert (vs.nRows, len(vs.columns)) == (2, 2)
+    assert vs.columns[1].getValue(vs.rows[1]) == 4
+
+    vs = load(np.array([(1, 'a'), (2, 'b')], dtype=[('n', 'i4'), ('s', 'U3')]))
+    assert type(vs) is NpySheet
+    assert [c.name for c in vs.columns] == ['n', 's']
+    assert vs.column('s').getValue(vs.rows[1]) == 'b'
+
+    assert type(PyobjSheet('t', source=np.zeros((2, 2, 2)))) is not NpySheet

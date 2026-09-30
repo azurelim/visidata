@@ -15,6 +15,7 @@ import functools
 import signal
 import warnings
 import builtins  # to override print
+import collections
 
 from visidata import vd, options, run, BaseSheet, Sheet, AttrDict, stacktrace
 from visidata import Path, asyncthread
@@ -285,6 +286,85 @@ def afterLoad(sheet):
     for sources, move in moves:
         attempt_move_to_pos(vd, sources, *move)
 
+cli_help_head = '''\
+usage:
+  vd [options] [input ...]
+  vd [options] --play cmdlog [-w secs] [--batch] [-i] [-of filetype] [-o output] [field=value ...]
+  vd [options] [input ...] +toplevel:subsheet:col:row
+
+VisiData is a terminal tool to explore, clean, edit, and restructure tabular data.
+Each input is a file path, a URL, a database URL (e.g. postgres://user:pw@host/db),
+or `-` for stdin.  With no input, the current directory is opened.
+
+general:
+  -h, --help                  show this help and exit
+  -v, --version               show version and exit
+  -                           read input from stdin (data must be piped in)
+  --                          treat all remaining arguments as inputs
+  -g, --global                apply subsequent options to all sheets (default)
+  -n, --nonglobal             apply subsequent options only to inputs that follow them
+  +toplevel:subsheet:col:row  start with cursor at the given position; all parts optional
+  -y                          auto-accept all confirmation prompts (--confirm=y)
+  -ro, --readonly             never overwrite existing files (--overwrite=n)
+  -r                          recurse into subdirectories (--dir-depth=100000)
+  --guides                    open the Guide Index at startup
+
+Options are given as `--name value` or `--name=value`; underscores in names may be
+written as dashes.  Boolean options need no value (`--batch`), or take `True`/`False`.
+Options can also be set in ~/.visidatarc or the Options Sheet (Shift+O) inside vd.
+
+options:'''
+
+cli_help_tail = '''
+Display options (color_* and disp_*) are not listed; see them in the Options Sheet.
+
+examples:
+  vd                                   browse the current directory
+  vd foo.tsv                           open foo.tsv
+  vd -f sqlite bar.db                  open bar.db as a sqlite database
+  vd foo.tsv -n -f sqlite bar.db       open foo.tsv as tsv and bar.db as sqlite
+  vd new.tsv                           open a blank sheet named `new` if file does not exist
+  vd -b countries.fixed -o countries.tsv
+                                       convert fixed-width to tsv without the interface
+  ls -l | vd -f fixed --skip 1 --header 0
+                                       parse the output of `ls -l` into columns
+  vd --play pivot.vdj -w 1 -o pivot.tsv
+                                       replay a cmdlog, 1s between commands, save result
+  vd a.xlsx b.tsv +0:annual:1:2        start in sheet 0, subsheet `annual`, col 1, row 2
+  vd -P open-plugins                   run command `open-plugins` before starting
+
+Inside vd: Ctrl+H opens the Help menu, z Ctrl+H lists all commands on the current sheet,
+and Space runs a command by name.'''
+
+@visidata.VisiData.api
+def printCliHelp(vd):
+    'Print usage and all non-display options, for when the generated man page is not installed.'
+    import shutil
+    import textwrap
+
+    shortnames = collections.defaultdict(list)
+    for altname, (optname, val) in vd.option_aliases.items():
+        if val is None and len(altname) <= 2:
+            shortnames[optname].append('-'+altname)
+
+    width = min(shutil.get_terminal_size().columns, 100)
+    indent = ' '*8
+    lines = [cli_help_head]
+    for optname in sorted(vd.options.keys()):
+        if optname[:5] in ('color', 'disp_'):
+            continue
+        opt = vd.options._opts._get(optname, 'default')
+        flag = '--' + optname.replace('_', '-')
+        if not isinstance(opt.value, bool):
+            flag += '=' + (type(opt.value).__name__ if opt.value is not None else 'value')
+        flags = ', '.join(sorted(shortnames[optname]) + [flag])
+        default = opt.value if opt.value not in ('', None) else '(none)'
+        lines.append(f'  {flags}  [default: {default!s}]'.replace('\n', '\\n').replace('\t', '\\t'))
+        lines.extend(textwrap.wrap(opt.helpstr, width=width, initial_indent=indent, subsequent_indent=indent))
+    lines.append(cli_help_tail)
+    print('\n'.join(lines))
+
+
 def main_vd():
     'Open the given sources using the VisiData interface.'
     if '-v' in sys.argv or '--version' in sys.argv:
@@ -295,8 +375,7 @@ def main_vd():
         if manpath.exists():
             print(manpath.open().read())
         else:
-            print('usage: vd [options] [input ...]')
-            print('  see https://visidata.org/man for full reference')
+            vd.printCliHelp()
         return 0
     vd.status(__version_info__)
 

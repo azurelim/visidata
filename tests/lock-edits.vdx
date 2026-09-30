@@ -1,4 +1,5 @@
-# --lock-edits blocks every way of changing cell values; renaming columns still works
+# --lock-edits blocks changing cells, adding/deleting rows and columns, and renaming columns,
+# on the sheet itself and through its Columns Sheet; hiding columns and sliding rows still work
 option global replay_ignore_errors True
 open-file sample_data/benchmark.csv
 option global lock_edits True
@@ -9,5 +10,22 @@ select-rows
 setcol-input LOCKED
 col Quantity
 setcol-expr 99
+add-row
+delete-row
+delete-selected
+addcol-new
+addcol-expr Quantity*2
 col Customer
 rename-col Buyer
+rename-cols-selected
+columns-sheet
+row 1
+delete-row
+col name
+edit-cell Buyer
+add-row
+quit-sheet
+col Unit
+hide-col
+row 0
+slide-down

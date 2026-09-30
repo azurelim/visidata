@@ -937,9 +937,14 @@ field delimiter to use for tsv/usv filetype
 .No "y                 "
 auto-accept all confirmation prompts (including file overwrite)
 .
-.Lo ro overwrite n
-.No "n                 "
-do not overwrite existing files
+.It Cm --no-overwrite
+.No "                  "
+do not overwrite existing files (same as
+.Cm --overwrite Ns = Ns Ar n Ns )
+.
+.Lf ro readonly
+.No "False             "
+refuse editing cells, adding/deleting rows, and adding/deleting/renaming columns
 .
 .Lo N nothing T
 .No "False             "

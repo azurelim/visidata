@@ -7,10 +7,9 @@ vd.theme_option('color_readonly', 'on 52', 'color for readonly columns')
 vd.theme_option('color_add_pending', 'green', 'color for rows pending add')
 vd.theme_option('color_change_pending', 'reverse yellow', 'color for cells pending modification')
 vd.theme_option('color_delete_pending', 'red', 'color for rows pending delete')
-vd.option('overwrite', 'c', 'allow overwriting existing files {c=check|n=no/readonly}')
+vd.option('overwrite', 'c', 'allow overwriting existing files {c=check|n=no}')
 
-vd.optalias('readonly', 'overwrite', 'n')
-vd.optalias('ro', 'overwrite', 'n')
+vd.optalias('no_overwrite', 'overwrite', 'n')  # -ro/--readonly now lock edits instead; see features/readonly.py
 vd.optalias('y', 'confirm', 'y')
 
 
@@ -26,7 +25,7 @@ def confirmOverwrite(vd, path, msg:str=''):
     if path is not None and not path.exists():
         return True
     ow = vd.options.overwrite
-    if not ow.startswith(('c', 'y')):  #1805 empty/no/never: readonly
+    if not ow.startswith(('c', 'y')):  #1805 empty/no/never: no-overwrite
         vd.fail('overwrite disabled')
     if ow.startswith('c'):  # 'y' (legacy) excluded on purpose: it overwrites without confirming
         if not msg and path is not None:

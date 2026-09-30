@@ -42,7 +42,7 @@ vd https://example.com/data.csv    # buka URL
 vd -p sesi.vdj                     # replay cmdlog (makro / sesi tersimpan)
 vd -b -p sesi.vdj -o hasil.csv     # replay tanpa UI (batch), simpan hasil akhir
 vd data.csv -b -o data.json        # konversi format tanpa membuka UI
-vd -ro --lock-edits data.csv       # hanya lihat: data tak bisa diubah, file tak bisa ditimpa
+vd -ro --no-overwrite data.csv     # hanya lihat: data tak bisa diubah, file tak bisa ditimpa
 ```
 
 | Opsi | Default | Fungsi |
@@ -63,8 +63,8 @@ vd -ro --lock-edits data.csv       # hanya lihat: data tak bisa diubah, file tak
 | `-b`, `--batch` | `False` | mode tanpa UI |
 | `-p`, `--play` | | file `.vdj` untuk di-replay |
 | `-o`, `--output` | | simpan sheet terakhir setelah replay |
-| `--lock-edits` | `False` | kunci data: edit sel, tambah/hapus baris, tambah/hapus/rename kolom ditolak |
-| `-ro`, `--readonly` | | jangan pernah menimpa file yang sudah ada saat menyimpan |
+| `-ro`, `--readonly` | `False` | kunci data: edit sel, tambah/hapus baris, tambah/hapus/rename kolom ditolak |
+| `--no-overwrite` | | jangan pernah menimpa file yang sudah ada saat menyimpan (`--overwrite=n`) |
 
 Opsi apa pun bisa dijadikan permanen di `~/.visidatarc`, misalnya
 `options.quitguard = True`.  Lihat [customize.md](customize.md).
@@ -247,15 +247,15 @@ Pola "filter" di VisiData: **pilih** baris (`|`, `z|`, `,`), lalu `"`.
 | `Shift+J` / `Shift+K` | slide-down / slide-up | geser baris turun / naik |
 | `zCtrl+S` | commit-sheet | tulis perubahan kembali ke sumber (**tidak bisa di-undo**) |
 
-Dengan `--lock-edits`, semua perintah di atas yang mengubah isi sel, menambah
+Dengan `-ro` / `--readonly`, semua perintah di atas yang mengubah isi sel, menambah
 atau menghapus baris (`a`, `ga`, `p`, `P`, `d`, `gd`, `x`, `gx`), dan menambah
 kolom (`za`, `gza`, termasuk kolom turunan seperti `=` dan split), dan
-me-rename kolom (`^`, `z^`, `g^`, `gz^`) ditolak dengan pesan `edits are locked`.
+me-rename kolom (`^`, `z^`, `g^`, `gz^`) ditolak dengan pesan `sheet is readonly`.
 Di Columns Sheet (`Shift+C`), menghapus/menambah baris (= kolom) dan mengedit
 `name` juga ditolak; tipe dan lebar kolom tetap bisa diubah.  Hide kolom (`-`),
-geser baris (`J`/`K`), mengurutkan, dan menyimpan tetap bisa (tambahkan `-ro`
-agar file tak tertimpa).  Untuk membuka
-kunci di tengah sesi, tekan `zO` (opsi sheet ini) lalu ubah `lock_edits`;
+geser baris (`J`/`K`), mengurutkan, dan menyimpan tetap bisa (tambahkan
+`--no-overwrite` agar file tak tertimpa).  Untuk membuka
+kunci di tengah sesi, tekan `zO` (opsi sheet ini) lalu ubah `readonly`;
 `Shift+O` (opsi global) tidak cukup untuk file yang dibuka dari command line.
 
 ---

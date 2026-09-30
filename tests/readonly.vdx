@@ -1,8 +1,8 @@
-# --lock-edits blocks changing cells, adding/deleting rows and columns, and renaming columns,
+# --readonly (-ro) blocks changing cells, adding/deleting rows and columns, and renaming columns,
 # on the sheet itself and through its Columns Sheet; hiding columns and sliding rows still work
 option global replay_ignore_errors True
 open-file sample_data/benchmark.csv
-option global lock_edits True
+option global readonly True
 col Customer
 row 0
 edit-cell LOCKED

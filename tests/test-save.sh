@@ -17,7 +17,7 @@
 #
 # Batch `-o` saves only the active sheet via saveSheets(..., confirm_overwrite=
 # not couldOverwrite()): overwrite=c/y silently overwrite; overwrite=n (readonly)
-# refuses (#2286, "[batch] honor --readonly for -o"). Multi-sheet save needs the
+# refuses (#2286, "[batch] honor --readonly for -o", now --no-overwrite). Multi-sheet save needs the
 # interactive `save-all` command, driven here through a --play file.
 #
 # The interactive y/n/c confirm *prompt* for overwrite=c is not reachable in
@@ -58,19 +58,19 @@ printf 'PRE\n' > "$T/sv-y.tsv"
 $VDB --overwrite=y "$CSV1" -o "$T/sv-y.tsv" 2>/dev/null
 check "overwrite=y overwrites existing -o" $'a\tb' "$(head -1 "$T/sv-y.tsv" | tr -d '\r')"
 
-# overwrite=n / --readonly: refuses; existing file is left untouched
+# overwrite=n / --no-overwrite: refuses; existing file is left untouched
 printf 'PRE\n' > "$T/sv-n.tsv"
-$VDB --readonly "$CSV1" -o "$T/sv-n.tsv" 2>/dev/null
-check "--readonly refuses to overwrite existing -o" "PRE" "$(head -1 "$T/sv-n.tsv" | tr -d '\r')"
+$VDB --no-overwrite "$CSV1" -o "$T/sv-n.tsv" 2>/dev/null
+check "--no-overwrite refuses to overwrite existing -o" "PRE" "$(head -1 "$T/sv-n.tsv" | tr -d '\r')"
 # overwrite=n spelled out is the same alias target
 printf 'PRE\n' > "$T/sv-n2.tsv"
 $VDB --overwrite=n "$CSV1" -o "$T/sv-n2.tsv" 2>/dev/null
 check "overwrite=n refuses to overwrite existing -o" "PRE" "$(head -1 "$T/sv-n2.tsv" | tr -d '\r')"
 
-# readonly still writes a brand-new file (overwrite check only guards existing)
+# --no-overwrite still writes a brand-new file (overwrite check only guards existing)
 rm -f "$T/sv-new.tsv"
-$VDB --readonly "$CSV1" -o "$T/sv-new.tsv" 2>/dev/null
-check "--readonly still creates a new -o file" $'a\tb' "$(head -1 "$T/sv-new.tsv" 2>/dev/null | tr -d '\r')"
+$VDB --no-overwrite "$CSV1" -o "$T/sv-new.tsv" 2>/dev/null
+check "--no-overwrite still creates a new -o file" $'a\tb' "$(head -1 "$T/sv-new.tsv" 2>/dev/null | tr -d '\r')"
 
 # === #20 save multiple sheets (save-all, via --play) ===
 # These runs give no -o, so batch dumps the active sheet to the piped stdout;

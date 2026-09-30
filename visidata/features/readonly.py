@@ -3,19 +3,26 @@ adding/deleting/renaming columns, for browsing data without risk of changing it.
 Columns are covered on the sheet itself and through its Columns Sheet, whose rows are the source columns.
 Other metasheets (Options, Sheets, ...) stay editable, so the lock can be lifted with zO
 (sheet options; the CLI flag also sets it per-sheet, so the global Options Sheet is not enough).
-Hiding columns, sliding rows, sorting, and saving are not affected; combine with -ro to also protect files.'''
+Hiding columns, sliding rows, sorting, and saving are not affected; add --no-overwrite to also protect files.'''
 
 from visidata import vd, VisiData, Sheet, Column, ColumnsSheet
 from visidata.loaders._pandas import PandasSheet
 
-vd.option('lock_edits', False, 'refuse editing cells, adding/deleting rows, and adding/deleting/renaming columns on data sheets')
+vd.option('readonly', False, 'refuse editing cells, adding/deleting rows, and adding/deleting/renaming columns on data sheets')
+vd.optalias('ro', 'readonly')
 
 
 @Sheet.api
 def checkEditsAllowed(sheet):
-    'Fail if edits are locked on *sheet*.  Metasheets (non-precious) are never locked.'
-    if sheet.precious and sheet.options.lock_edits:
-        vd.fail('edits are locked (--lock-edits)')
+    'Fail if *sheet* is readonly.'
+    if sheet.isReadonly:
+        vd.fail('sheet is readonly (--readonly)')
+
+
+@Sheet.property
+def isReadonly(sheet):
+    'True if edits are locked on *sheet*.  Metasheets (non-precious) are never readonly.'
+    return sheet.precious and sheet.options.readonly
 
 
 @ColumnsSheet.api

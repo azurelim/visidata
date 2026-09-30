@@ -305,7 +305,9 @@ general:
   -n, --nonglobal             apply subsequent options only to inputs that follow them
   +toplevel:subsheet:col:row  start with cursor at the given position; all parts optional
   -y                          auto-accept all confirmation prompts (--confirm=y)
-  -ro, --readonly             never overwrite existing files (--overwrite=n)
+  -ro, --readonly             lock the data: refuse editing cells, adding/deleting rows,
+                              and adding/deleting/renaming columns
+  --no-overwrite              never overwrite existing files (--overwrite=n)
   -r                          recurse into subdirectories (--dir-depth=100000)
   --guides                    open the Guide Index at startup
 

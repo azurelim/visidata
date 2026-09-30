@@ -232,8 +232,10 @@ def threadStatus(vs) -> str:
 @BaseSheet.property
 def modifiedStatus(sheet):
     ret = ' [M]' if sheet.hasBeenModified else ''
-    if not vd.couldOverwrite():
+    if getattr(sheet, 'isReadonly', False):
         ret += ' [:highlight_status][RO][/] '
+    if not vd.couldOverwrite():
+        ret += ' [:highlight_status][NO-OW][/] '
     return ret
 
 

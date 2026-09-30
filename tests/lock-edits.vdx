@@ -1,0 +1,13 @@
+# --lock-edits blocks every way of changing cell values; renaming columns still works
+option global replay_ignore_errors True
+open-file sample_data/benchmark.csv
+option global lock_edits True
+col Customer
+row 0
+edit-cell LOCKED
+select-rows
+setcol-input LOCKED
+col Quantity
+setcol-expr 99
+col Customer
+rename-col Buyer

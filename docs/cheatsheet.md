@@ -42,6 +42,7 @@ vd https://example.com/data.csv    # buka URL
 vd -p sesi.vdj                     # replay cmdlog (makro / sesi tersimpan)
 vd -b -p sesi.vdj -o hasil.csv     # replay tanpa UI (batch), simpan hasil akhir
 vd data.csv -b -o data.json        # konversi format tanpa membuka UI
+vd -ro --lock-edits data.csv       # hanya lihat: sel tak bisa diedit, file tak bisa ditimpa
 ```
 
 | Opsi | Default | Fungsi |
@@ -62,6 +63,8 @@ vd data.csv -b -o data.json        # konversi format tanpa membuka UI
 | `-b`, `--batch` | `False` | mode tanpa UI |
 | `-p`, `--play` | | file `.vdj` untuk di-replay |
 | `-o`, `--output` | | simpan sheet terakhir setelah replay |
+| `--lock-edits` | `False` | kunci isi sel: `e`, `Ctrl+O`, `ge`, `g=`, paste, Del, dst. ditolak |
+| `-ro`, `--readonly` | | jangan pernah menimpa file yang sudah ada saat menyimpan |
 
 Opsi apa pun bisa dijadikan permanen di `~/.visidatarc`, misalnya
 `options.quitguard = True`.  Lihat [customize.md](customize.md).
@@ -243,6 +246,12 @@ Pola "filter" di VisiData: **pilih** baris (`|`, `z|`, `,`), lalu `"`.
 | `gz*` | setcol-regex-subst-all | cari-ganti regex di semua kolom |
 | `Shift+J` / `Shift+K` | slide-down / slide-up | geser baris turun / naik |
 | `zCtrl+S` | commit-sheet | tulis perubahan kembali ke sumber (**tidak bisa di-undo**) |
+
+Dengan `--lock-edits`, semua perintah di atas yang mengubah isi sel ditolak
+dengan pesan `cell edits are locked`.  Rename kolom, tambah/hapus baris, dan
+menyimpan tetap bisa (tambahkan `-ro` agar file tak tertimpa).  Untuk membuka
+kunci di tengah sesi, tekan `zO` (opsi sheet ini) lalu ubah `lock_edits`;
+`Shift+O` (opsi global) tidak cukup untuk file yang dibuka dari command line.
 
 ---
 

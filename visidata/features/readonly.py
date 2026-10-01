@@ -16,7 +16,7 @@ vd.optalias('ro', 'readonly')
 def checkEditsAllowed(sheet):
     'Fail if *sheet* is readonly.'
     if sheet.isReadonly:
-        vd.fail('sheet is readonly (--readonly)')
+        vd.fail('sheet is readonly')
 
 
 @Sheet.property

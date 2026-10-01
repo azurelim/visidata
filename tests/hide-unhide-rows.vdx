@@ -1,0 +1,9 @@
+# hide rows twice, then unhide-rows restores every row in its original order
+open-file sample_data/benchmark.csv
+col Customer
+select-col-regex Robert
+hide-selected-rows
+col SKU
+select-col-regex FOOD
+hide-selected-rows
+unhide-rows

@@ -232,6 +232,8 @@ def threadStatus(vs) -> str:
 @BaseSheet.property
 def modifiedStatus(sheet):
     ret = ' [M]' if sheet.hasBeenModified else ''
+    if getattr(sheet, 'nHiddenRows', 0):
+        ret += f' [:highlight_status][{sheet.nHiddenRows} hidden][/] '
     if getattr(sheet, 'isReadonly', False):
         ret += ' [:highlight_status][RO][/] '
     if not vd.couldOverwrite():

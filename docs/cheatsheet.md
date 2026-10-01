@@ -208,8 +208,14 @@ kolom yang dipilih di sheet sumber.
 | `g,` | select-equal-row | pilih baris yang identik dengan baris ini |
 | `"` | dup-selected | **filter**: sheet baru berisi baris terpilih saja |
 | `g"` | dup-rows | salinan sheet dengan semua baris |
+| `Shift+V` | hide-selected-rows | sembunyikan baris terpilih di sheet ini |
+| `zShift+V` | hide-unselected-rows | **filter di tempat**: sisakan baris terpilih saja |
+| `gShift+V` | unhide-rows | tampilkan lagi semua baris tersembunyi |
 
-Pola "filter" di VisiData: **pilih** baris (`|`, `z|`, `,`), lalu `"`.
+Pola "filter" di VisiData: **pilih** baris (`|`, `z|`, `,`), lalu `"` (sheet
+baru) atau `zShift+V` (di sheet yang sama; kembalikan dengan `gShift+V`).
+Baris tersembunyi tidak ikut dihitung, dicari, maupun disimpan, dan status bar
+menampilkan `[N hidden]`.  Menyembunyikan baris tetap bisa dalam mode `-ro`.
 
 ---
 
@@ -253,7 +259,7 @@ kolom (`za`, `gza`, termasuk kolom turunan seperti `=` dan split), dan
 me-rename kolom (`^`, `z^`, `g^`, `gz^`) ditolak dengan pesan `sheet is readonly`.
 Di Columns Sheet (`Shift+C`), menghapus/menambah baris (= kolom) dan mengedit
 `name` juga ditolak; tipe dan lebar kolom tetap bisa diubah.  Hide kolom (`-`),
-geser baris (`J`/`K`), mengurutkan, dan menyimpan tetap bisa (tambahkan
+hide baris (`Shift+V`, `zShift+V`), geser baris (`J`/`K`), mengurutkan, dan menyimpan tetap bisa (tambahkan
 `--no-overwrite` agar file tak tertimpa).  Untuk membuka
 kunci di tengah sesi, tekan `zO` (opsi sheet ini) lalu ubah `readonly`;
 `Shift+O` (opsi global) tidak cukup untuk file yang dibuka dari command line.

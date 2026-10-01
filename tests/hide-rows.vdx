@@ -1,0 +1,6 @@
+# hide-unselected-rows keeps only the selected rows, in place, even on a readonly sheet
+open-file sample_data/benchmark.csv
+option global readonly True
+col Customer
+select-col-regex Robert
+hide-unselected-rows

@@ -61,3 +61,22 @@ class TestSyseditCell:
 
     def test_readonly_opens_but_discards(self, tmp_path, monkeypatch):
         assert self._run(tmp_path, monkeypatch, readonly=True) == (True, 'orig')
+
+    # a vim-family $EDITOR is told not to modify the buffer (-M -R) on a readonly sheet
+    def _vim_args(self, tmp_path, monkeypatch, readonly):
+        argsfile = tmp_path / 'args'
+        bindir = tmp_path / 'bin'
+        bindir.mkdir()
+        vim = bindir / 'vim'
+        vim.write_text(f'#!/bin/sh\necho "$@" > {argsfile}\n')
+        vim.chmod(vim.stat().st_mode | stat.S_IXUSR)
+        monkeypatch.setenv('EDITOR', str(vim))
+        vs = self._sheet(readonly)
+        vd.sync(vs.syseditCell(vs.columns[0], vs.rows[0]))
+        return argsfile.read_text().split()[:-1]  # drop the temp file path
+
+    def test_readonly_vim_viewonly_flags(self, tmp_path, monkeypatch):
+        assert self._vim_args(tmp_path, monkeypatch, readonly=True) == ['-M', '-R']
+
+    def test_vim_no_flags_when_writable(self, tmp_path, monkeypatch):
+        assert self._vim_args(tmp_path, monkeypatch, readonly=False) == []

@@ -11,11 +11,12 @@ def syseditCells(sheet, cols, rows, filetype=None):
 @Sheet.api
 def syseditCell(sheet, col, row):
     'Open the cell at *row*, *col* in $EDITOR and set it to the result.  On a readonly sheet the cell only opens for viewing (e.g. to copy part of it); edits are discarded.'
+    readonly = getattr(sheet, 'isReadonly', False)
     cd = col.getFullDisplayValue(row)
-    e = vd.launchExternalEditor(cd)
+    e = vd.launchExternalEditor(cd, viewonly=readonly)  # vim gets -M -R
     if e == cd:
         return
-    if getattr(sheet, 'isReadonly', False):
+    if readonly:  # editors without view-only flags can still change the temp file
         vd.warning('sheet is readonly; edits discarded')
         return
     return col.setValues([row], e)

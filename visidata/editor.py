@@ -33,6 +33,16 @@ def launchEditor(vd, *args):
         return subprocess.call(args)
 
 
+# flags that open a file without allowing changes, by $EDITOR program name
+editor_viewonly_args = {name: ['-M', '-R'] for name in 'vim nvim gvim mvim vi'.split()}
+
+@visidata.VisiData.api
+def editorViewonlyArgs(vd):
+    'Return the view-only flags for $EDITOR, or [] if it has none known.'
+    editor = os.environ.get('EDITOR', '').split()
+    return editor_viewonly_args.get(os.path.basename(editor[0]), []) if editor else []
+
+
 @visidata.VisiData.api
 def launchBrowser(vd, *args):
     'Launch $BROWSER with *args* as arguments.'
@@ -95,22 +105,23 @@ def browseURL(vd, url):
 
 
 @visidata.VisiData.api
-def launchExternalEditor(vd, v, linenum=0):
-    'Launch $EDITOR to edit string *v* starting on line *linenum*.'
+def launchExternalEditor(vd, v, linenum=0, viewonly=False):
+    'Launch $EDITOR to edit string *v* starting on line *linenum*.  If *viewonly*, ask the editor not to allow changes (when it is known how).'
     with vd.TempFile() as temp:
         temp.close()  #2118 must close before re-opening on windows
         with open(temp.name, 'w') as fp:
             fp.write(v)
-        return vd.launchExternalEditorPath(visidata.Path(temp.name), linenum)
+        return vd.launchExternalEditorPath(visidata.Path(temp.name), linenum, viewonly=viewonly)
 
 
 @visidata.VisiData.api
-def launchExternalEditorPath(vd, path, linenum=0):
-        'Launch $EDITOR to edit *path* starting on line *linenum*.'
+def launchExternalEditorPath(vd, path, linenum=0, viewonly=False):
+        'Launch $EDITOR to edit *path* starting on line *linenum*.  If *viewonly*, ask the editor not to allow changes (when it is known how).'
+        args = vd.editorViewonlyArgs() if viewonly else []
         if linenum:
-            visidata.vd.launchEditor(path, '+%s' % linenum)
+            visidata.vd.launchEditor(*args, path, '+%s' % linenum)
         else:
-            visidata.vd.launchEditor(path)
+            visidata.vd.launchEditor(*args, path)
 
         with open(path, 'r') as fp:
             try:

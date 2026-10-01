@@ -208,7 +208,7 @@ kolom yang dipilih di sheet sumber.
 | `g,` | select-equal-row | pilih baris yang identik dengan baris ini |
 | `"` | dup-selected | **filter**: sheet baru berisi baris terpilih saja |
 | `g"` | dup-rows | salinan sheet dengan semua baris |
-| `Shift+V` | hide-selected-rows | sembunyikan baris terpilih di sheet ini |
+| `Shift+V` | hide-selected-rows | sembunyikan baris terpilih (atau baris di kursor bila tak ada yang terpilih) |
 | `zShift+V` | hide-unselected-rows | **filter di tempat**: sisakan baris terpilih saja |
 | `gShift+V` | unhide-rows | tampilkan lagi semua baris tersembunyi |
 

@@ -1,0 +1,4 @@
+# with no rows selected, hide-selected-rows hides the cursor row
+open-file sample_data/benchmark.csv
+row 1
+hide-selected-rows

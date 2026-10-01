@@ -29,7 +29,7 @@ def hideRows(sheet, rows):
     'Take *rows* out of the sheet until unhideRows().'
     if not isinstance(sheet.rows, list):
         vd.fail('cannot hide rows on this sheet; use `"` to open the selected rows instead')
-    hideids = {sheet.rowid(r) for r in rows}
+    hideids = {sheet.rowid(r) for r in rows if r is not None}  # None: cursorRow on an empty sheet
     if not hideids:
         vd.fail('no rows to hide')
 
@@ -76,7 +76,7 @@ def beforeLoad(sheet):
     sheet._hiddenRowBatches.clear()  # reload brings back every row
 
 
-Sheet.addCommand('Shift+V', 'hide-selected-rows', 'hideRows(onlySelectedRows)', 'hide selected rows (gShift+V to unhide)')
+Sheet.addCommand('Shift+V', 'hide-selected-rows', 'hideRows(selectedRows or [cursorRow])', 'hide selected rows (or current row) (gShift+V to unhide)')
 Sheet.addCommand('zShift+V', 'hide-unselected-rows', 'hideUnselectedRows()', 'hide rows that are not selected, keeping only the selected rows')
 Sheet.addCommand('gShift+V', 'unhide-rows', 'unhideRows()', 'unhide all hidden rows on current sheet')
 

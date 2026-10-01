@@ -325,7 +325,7 @@ open duplicate sheet with all rows
 .It Ic "gz\&""
 open duplicate sheet with deepcopy of selected rows
 .It Ic " V"
-hide selected rows in place (not saved; allowed on a readonly sheet)
+hide selected rows (or current row) in place (not saved; allowed on a readonly sheet)
 .It Ic "zV"
 hide rows that are not selected, keeping only the selected rows
 .It Ic "gV"

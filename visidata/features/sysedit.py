@@ -9,6 +9,19 @@ def syseditCells(sheet, cols, rows, filetype=None):
 
 
 @Sheet.api
+def syseditCell(sheet, col, row):
+    'Open the cell at *row*, *col* in $EDITOR and set it to the result.  On a readonly sheet the cell only opens for viewing (e.g. to copy part of it); edits are discarded.'
+    cd = col.getFullDisplayValue(row)
+    e = vd.launchExternalEditor(cd)
+    if e == cd:
+        return
+    if getattr(sheet, 'isReadonly', False):
+        vd.warning('sheet is readonly; edits discarded')
+        return
+    return col.setValues([row], e)
+
+
+@Sheet.api
 @asyncthread
 def syseditCells_async(sheet, cols, rows, filetype=None):
     vs = copy(sheet)
@@ -48,5 +61,5 @@ def syseditCells_async(sheet, cols, rows, filetype=None):
                 col.setValuesTyped(edited_rows, *edited_vals)
 
 
-TableSheet.addCommand('Ctrl+O', 'sysedit-cell', 'checkEditsAllowed(); cd = cursorFullDisplay; e = vd.launchExternalEditor(cd); cursorCol.setValues([cursorRow], e) if e != cd else None', 'edit current cell in external $EDITOR')
+TableSheet.addCommand('Ctrl+O', 'sysedit-cell', 'syseditCell(cursorCol, cursorRow)', 'edit current cell in external $EDITOR (view only on a readonly sheet)')
 Sheet.addCommand('gCtrl+O', 'sysedit-selected', 'syseditCells(visibleCols, onlySelectedRows)', 'edit rows in $EDITOR')

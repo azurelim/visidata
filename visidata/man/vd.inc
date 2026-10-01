@@ -376,7 +376,7 @@ fill null cells in current column with contents of non-null cells up the current
 .It Ic "  e" Ar text
 edit contents of current cell
 .It Ic " ^O"
-.No edit contents of current cell in external Sy EDITOR
+.No edit contents of current cell in external Sy EDITOR No (view only on a readonly sheet)
 .It Ic " ge" Ar text
 .No set contents of current column for selected rows to Ar text
 .

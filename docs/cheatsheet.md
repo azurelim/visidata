@@ -235,7 +235,7 @@ menampilkan `[N hidden]`.  Menyembunyikan baris tetap bisa dalam mode `-ro`.
 |---|---|---|
 | `e` | edit-cell | edit sel |
 | `ge` | setcol-input | isi kolom ini di baris terpilih dengan satu nilai |
-| `Ctrl+O` | sysedit-cell | edit sel di `$EDITOR` |
+| `Ctrl+O` | sysedit-cell | edit sel di `$EDITOR` (mode `-ro`: hanya lihat/salin, perubahan dibuang) |
 | `Del` / `zd` | delete-cell | kosongkan sel (jadi None) |
 | `gDel` / `gzd` | delete-cells | kosongkan kolom ini di baris terpilih |
 | `a` | add-row | tambah baris kosong |
@@ -257,7 +257,8 @@ Dengan `-ro` / `--readonly`, semua perintah di atas yang mengubah isi sel, menam
 atau menghapus baris (`a`, `ga`, `p`, `P`, `d`, `gd`, `x`, `gx`), dan menambah
 kolom (`za`, `gza`, termasuk kolom turunan seperti `=` dan split), dan
 me-rename kolom (`^`, `z^`, `g^`, `gz^`) ditolak dengan pesan `sheet is readonly`.
-Di Columns Sheet (`Shift+C`), menghapus/menambah baris (= kolom) dan mengedit
+`Ctrl+O` tetap membuka sel di `$EDITOR` supaya isinya bisa diseleksi dan
+disalin, tetapi apa pun yang diubah di editor dibuang.  Di Columns Sheet (`Shift+C`), menghapus/menambah baris (= kolom) dan mengedit
 `name` juga ditolak; tipe dan lebar kolom tetap bisa diubah.  Hide kolom (`-`),
 hide baris (`Shift+V`, `zShift+V`), geser baris (`J`/`K`), mengurutkan, dan menyimpan tetap bisa (tambahkan
 `--no-overwrite` agar file tak tertimpa).  Untuk membuka

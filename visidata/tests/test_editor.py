@@ -37,3 +37,27 @@ class TestLaunchEditor:
         monkeypatch.delenv('VISUAL', raising=False)
         with pytest.raises(Exception):
             vd.launchExternalEditor('hello')
+
+
+# Ctrl+O (sysedit-cell): on a --readonly sheet the cell still opens in $EDITOR,
+# so text can be selected and copied, but whatever the editor writes is discarded.
+class TestSyseditCell:
+    def _sheet(self, readonly):
+        from visidata import Sheet, ItemColumn
+        vs = Sheet('t', columns=[ItemColumn('a', 0)], rows=[['orig']])
+        vs.options.readonly = readonly
+        return vs
+
+    def _run(self, tmp_path, monkeypatch, readonly):
+        marker = tmp_path / 'opened'
+        monkeypatch.setenv('EDITOR', TestLaunchEditor._editor(None, tmp_path, f'touch {marker}; printf changed > "$1"'))
+        vs = self._sheet(readonly)
+        vd.sync(vs.syseditCell(vs.columns[0], vs.rows[0]))
+        vd.sync()
+        return marker.exists(), vs.rows[0][0]
+
+    def test_edits_cell(self, tmp_path, monkeypatch):
+        assert self._run(tmp_path, monkeypatch, readonly=False) == (True, 'changed')
+
+    def test_readonly_opens_but_discards(self, tmp_path, monkeypatch):
+        assert self._run(tmp_path, monkeypatch, readonly=True) == (True, 'orig')

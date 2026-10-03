@@ -111,7 +111,7 @@ def saveCols(vd, cols):
     sheet = cols[0].sheet
     vs = copy(sheet)
     vs.columns = list(cols)
-    vs.rows = list(sheet.rows)  # copy list to avoid conflict with rows modifications
+    vs.rows = sheet.rowsWithHidden()  # new list, avoids conflict with rows modifications; includes hidden rows
     if len(cols) == 1:
         savedcoltxt = cols[0].name + ' column'
     else:

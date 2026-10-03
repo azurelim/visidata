@@ -1,0 +1,6 @@
+# hiding is not deleting: the output of a sheet with hidden rows still has every row, in the original order
+open-file sample_data/benchmark.csv
+option global readonly True
+col Customer
+select-col-regex Robert
+hide-unselected-rows

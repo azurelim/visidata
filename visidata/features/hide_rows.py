@@ -1,10 +1,13 @@
 '''Hide rows in place, like hide-col does for columns.
-Hidden rows are taken out of sheet.rows (so they are not drawn, searched, counted, or saved)
+Hidden rows are taken out of sheet.rows (so they are not drawn, searched, or counted)
 and kept aside until unhide-rows puts them back where they were.
-Only the view changes, so this works on a --readonly sheet and does not mark the sheet modified.
+Only the view changes, unlike delete-row: hidden rows are still written by save, so this
+works on a --readonly sheet and does not mark the sheet modified.
 Not available on sheets whose rows are not a list (e.g. pandas); use `"` there instead.'''
 
-from visidata import vd, Sheet
+from copy import copy
+
+from visidata import vd, VisiData, Sheet
 
 Sheet.init('_hiddenRowBatches', list)  # stack of [(index, row), ...], one batch per hide; not copied with the sheet
 
@@ -56,6 +59,19 @@ def hideUnselectedRows(sheet):
 
 
 @Sheet.api
+def rowsWithHidden(sheet):
+    'Return a new list of all rows, with hidden rows back at their original positions.  The sheet is not changed.'
+    rows = list(sheet.rows)
+    for batch in reversed(sheet._hiddenRowBatches):  # last hidden first, so each batch's indexes are valid again
+        for i, r in batch:
+            rows.insert(i, r)
+    if sheet._ordering and sheet._hiddenRowBatches:
+        ordering = sheet.ordering
+        rows.sort(key=lambda r: sheet.sortkey(r, ordering=ordering))  # rows may have been sorted since they were hidden
+    return rows
+
+
+@Sheet.api
 def unhideRows(sheet):
     'Put all hidden rows back at their original positions.'
     n = sheet.nHiddenRows
@@ -63,12 +79,26 @@ def unhideRows(sheet):
         vd.fail('no hidden rows')
 
     sheet.addUndoHiddenRows()
-    while sheet._hiddenRowBatches:  # last hidden first, so each batch's indexes are valid again
-        for i, r in sheet._hiddenRowBatches.pop():
-            sheet.rows.insert(i, r)
-    if sheet._ordering:
-        sheet.sort()
+    sheet.rows[:] = sheet.rowsWithHidden()  # must not reassign sheet.rows
+    sheet._hiddenRowBatches.clear()
     vd.status(f'unhid {n} rows')
+
+
+@VisiData.around
+def saveSheets(vd, oldfunc, givenpath, *vsheets, **kwargs):
+    'Hiding is only a view change, so save every row: hand savers a copy of each sheet that has hidden rows put back.'
+    tosave = []
+    withhidden = []
+    for vs in vsheets:
+        if getattr(vs, 'nHiddenRows', 0):
+            withhidden.append(vs)
+            vs = copy(vs)  # the copy starts with nothing hidden
+            vs.rows = withhidden[-1].rowsWithHidden()
+        tosave.append(vs)
+    ret = oldfunc(vd, givenpath, *tosave, **kwargs)
+    for vs in withhidden:
+        vs.hasBeenModified = False  # saveSheets only cleared it on the copies
+    return ret
 
 
 @Sheet.before

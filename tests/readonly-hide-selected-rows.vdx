@@ -1,0 +1,10 @@
+# hide-selected-rows (Shift+V) works on a readonly sheet, with a selection and with only the cursor row
+open-file sample_data/benchmark.csv
+option global readonly True
+col Customer
+select-col-regex Robert
+hide-selected-rows
+row 0
+hide-selected-rows
+# save writes hidden rows too, so copy the visible rows to a new sheet to show what is on screen
+dup-rows

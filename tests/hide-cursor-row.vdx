@@ -2,3 +2,5 @@
 open-file sample_data/benchmark.csv
 row 1
 hide-selected-rows
+# save writes hidden rows too, so copy the visible rows to a new sheet to show what is on screen
+dup-rows

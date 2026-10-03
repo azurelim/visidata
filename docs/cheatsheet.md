@@ -229,6 +229,9 @@ Baris tersembunyi tidak ikut dihitung atau dicari, dan status bar menampilkan
 menulis semua baris, di posisi aslinya.  Hanya `gd`/`d` yang membuat baris tidak
 tersimpan.  Menyembunyikan baris tetap bisa dalam mode `-ro`.  Untuk menyalin
 hanya baris yang terlihat ke sheet baru, pakai `g"` (dup-rows).
+Berlaku juga di sheet pandas (`sheet.df` dan `sheet.rows` ikut berubah bersama).  Dari
+kode Python tanpa command loop, `sheet.restoreHiddenRows()` mengembalikan semua baris
+tersembunyi tanpa undo dan tanpa pesan status.
 
 ---
 

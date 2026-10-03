@@ -1,0 +1,8 @@
+# hide-unselected-rows works on a PandasSheet, even readonly; dup-rows copies the visible rows to show the screen
+option global filetype pandas
+open-file sample_data/benchmark.csv
+option global readonly True
+col Customer
+select-col-regex Robert
+hide-unselected-rows
+dup-rows

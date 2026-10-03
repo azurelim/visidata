@@ -1,0 +1,10 @@
+# on a PandasSheet, two hides then unhide-rows give back every row in the original order
+option global filetype pandas
+open-file sample_data/benchmark.csv
+option global readonly True
+col Customer
+select-col-regex Robert
+hide-selected-rows
+row 3
+hide-selected-rows
+unhide-rows

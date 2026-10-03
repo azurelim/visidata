@@ -1,15 +1,37 @@
 '''Hide rows in place, like hide-col does for columns.
-Hidden rows are taken out of sheet.rows (so they are not drawn, searched, or counted)
+Hidden rows are taken out of the sheet (so they are not drawn, searched, or counted)
 and kept aside until unhide-rows puts them back where they were.
 Only the view changes, unlike delete-row: hidden rows are still written by save, so this
 works on a --readonly sheet and does not mark the sheet modified.
-Not available on sheets whose rows are not a list (e.g. pandas); use `"` there instead.'''
+
+On a sheet whose rows are a list the hidden rows are kept as (index, row) pairs.  On a
+PandasSheet they are kept as a DataFrame slice plus their positions, and sheet.df and
+sheet.rows are changed together.  Rows added or deleted while others are hidden shift the
+position where the hidden rows come back; a sort is applied again when they return.
+
+For code that drives a sheet without the command loop (e.g. after visidata.run() returns),
+sheet.restoreHiddenRows() puts every hidden row back with no undo and no status message.'''
 
 from copy import copy
 
 from visidata import vd, VisiData, Sheet
+from visidata.loaders._pandas import PandasSheet, DataFrameAdapter
 
-Sheet.init('_hiddenRowBatches', list)  # stack of [(index, row), ...], one batch per hide; not copied with the sheet
+Sheet.init('_hiddenRowBatches', list)  # stack of batches, one per hide; not copied with the sheet
+
+
+class FrameBatch:
+    'Rows hidden from a PandasSheet: *frame* holds them, *positions* where each was in the frame before the hide.'
+    def __init__(self, positions, frame):
+        self.positions = positions
+        self.frame = frame
+
+    def __len__(self):
+        return len(self.frame)
+
+
+def _isframe(sheet):
+    return isinstance(sheet.rows, DataFrameAdapter)
 
 
 @Sheet.property
@@ -19,17 +41,27 @@ def nHiddenRows(sheet):
 
 @Sheet.api
 def addUndoHiddenRows(sheet):
-    oldrows = list(sheet.rows)
     oldbatches = list(sheet._hiddenRowBatches)
-    def _undo():
-        sheet.rows[:] = oldrows
-        sheet._hiddenRowBatches[:] = oldbatches
+    if _isframe(sheet):
+        olddf = sheet.df  # replaced, not modified in place, by hide and unhide
+        oldmask = copy(sheet._selectedMask)
+        def _undo():
+            sheet.df = olddf
+            sheet._selectedMask = oldmask
+            sheet._hiddenRowBatches[:] = oldbatches
+    else:
+        oldrows = list(sheet.rows)
+        def _undo():
+            sheet.rows[:] = oldrows
+            sheet._hiddenRowBatches[:] = oldbatches
     vd.addUndo(_undo)
 
 
 @Sheet.api
 def hideRows(sheet, rows):
     'Take *rows* out of the sheet until unhideRows().'
+    if _isframe(sheet):
+        return sheet._hideFrameRows(rows)
     if not isinstance(sheet.rows, list):
         vd.fail('cannot hide rows on this sheet; use `"` to open the selected rows instead')
     hideids = {sheet.rowid(r) for r in rows if r is not None}  # None: cursorRow on an empty sheet
@@ -55,12 +87,80 @@ def hideRows(sheet, rows):
 def hideUnselectedRows(sheet):
     'Hide every row that is not selected, keeping only the selected rows.'
     sheet.onlySelectedRows  # fail if nothing is selected, instead of hiding everything
+    if _isframe(sheet):
+        return sheet._hideFrameMask(~sheet._selectedMask.to_numpy())
     sheet.hideRows([r for r in sheet.rows if not sheet.isSelected(r)])
 
 
 @Sheet.api
+def _hideFrameRows(sheet, rows):
+    'Hide *rows* (a DataFrameAdapter, a DataFrame, or an iterable of Series) from a PandasSheet.'
+    if isinstance(rows, DataFrameAdapter):
+        rows = rows.df
+    if hasattr(rows, 'index') and hasattr(rows, 'columns'):  # a DataFrame
+        labels = rows.index
+    else:
+        labels = [r.name for r in rows if r is not None]  # None: cursorRow on an empty sheet
+    sheet._checkSelectedIndex()
+    sheet._hideFrameMask(sheet.df.index.isin(labels))
+
+
+@Sheet.api
+def _hideFrameMask(sheet, mask):
+    'Hide the rows of a PandasSheet where the boolean array *mask* (one entry per row) is True.'
+    pd = vd.importExternal('pandas')
+    np = vd.importExternal('numpy')
+    if not mask.any():
+        vd.fail('no rows to hide')
+
+    sheet.addUndoHiddenRows()
+    sheet.addUndoSelection()
+    df = sheet.df
+    batch = FrameBatch(np.flatnonzero(mask), df[mask].copy())
+    keep = df[~mask].copy()  # copy: later cell edits must not write to a view of the old frame
+    keep.index = pd.RangeIndex(len(keep))
+    selected = sheet._selectedMask[~mask].reset_index(drop=True)  # hidden rows leave the selection
+    sheet.df = keep  # replaces the frame inside sheet.rows; sheet.rows stays the same object
+    sheet._selectedMask = selected
+    sheet._hiddenRowBatches.append(batch)
+    vd.status(f'hid {len(batch)} rows (gShift+V to unhide)')
+
+
+def _frame_with_hidden(sheet):
+    'Return (frame, selected mask) of a PandasSheet with hidden rows put back, renumbered from 0 and sorted if the sheet is.'
+    pd = vd.importExternal('pandas')
+    np = vd.importExternal('numpy')
+    sheet._checkSelectedIndex()
+    frame = sheet.df
+    selected = sheet._selectedMask.to_numpy()
+    for batch in reversed(sheet._hiddenRowBatches):  # last hidden first, so each batch's positions are valid again
+        n, k = len(frame), len(batch)
+        # list.insert at each position in turn, but in one step: row j lands at min(position, n + j)
+        dest = np.minimum(batch.positions, n + np.arange(k))
+        perm = np.empty(n + k, dtype=np.intp)
+        isbatch = np.zeros(n + k, dtype=bool)
+        isbatch[dest] = True
+        perm[dest] = n + np.arange(k)
+        perm[~isbatch] = np.arange(n)
+        frame = pd.concat((frame, batch.frame))
+        selected = np.concatenate((selected, np.zeros(k, dtype=bool)))[perm]
+        frame = frame.iloc[perm]
+    frame = frame.reset_index(drop=True)
+    if sheet._ordering and sheet._hiddenRowBatches:  # rows may have been sorted since they were hidden
+        ordering = sheet.ordering[::-1]  # the same by/ascending as PandasSheet.sort
+        frame = frame.sort_values(by=[c.expr for c, rev in ordering], ascending=[not rev for c, rev in ordering], kind='stable')
+        selected = selected[frame.index.to_numpy()]
+        frame = frame.reset_index(drop=True)
+    return frame, pd.Series(selected, index=frame.index)
+
+
+@Sheet.api
 def rowsWithHidden(sheet):
-    'Return a new list of all rows, with hidden rows back at their original positions.  The sheet is not changed.'
+    'Return a new rows container with all rows, hidden rows back at their original positions.  The sheet is not changed.'
+    if _isframe(sheet):
+        if not sheet._hiddenRowBatches:
+            return DataFrameAdapter(sheet.df.copy(deep=False))
+        return DataFrameAdapter(_frame_with_hidden(sheet)[0])
     rows = list(sheet.rows)
     for batch in reversed(sheet._hiddenRowBatches):  # last hidden first, so each batch's indexes are valid again
         for i, r in batch:
@@ -72,15 +172,32 @@ def rowsWithHidden(sheet):
 
 
 @Sheet.api
-def unhideRows(sheet):
-    'Put all hidden rows back at their original positions.'
+def restoreHiddenRows(sheet):
+    '''Put all hidden rows back at their original positions and return how many.  Returns 0 if none are hidden.
+    Unlike unhideRows(), no undo is recorded and no message is shown, so it is safe to call outside a command.'''
     n = sheet.nHiddenRows
     if not n:
+        return 0
+    if _isframe(sheet):
+        frame, selected = _frame_with_hidden(sheet)
+        sheet.df = frame  # replaces the frame inside sheet.rows; sheet.rows stays the same object
+        sheet._selectedMask = selected
+    else:
+        sheet.rows[:] = sheet.rowsWithHidden()  # must not reassign sheet.rows
+    sheet._hiddenRowBatches.clear()
+    return n
+
+
+@Sheet.api
+def unhideRows(sheet):
+    'Put all hidden rows back at their original positions.'
+    if not sheet.nHiddenRows:
         vd.fail('no hidden rows')
 
     sheet.addUndoHiddenRows()
-    sheet.rows[:] = sheet.rowsWithHidden()  # must not reassign sheet.rows
-    sheet._hiddenRowBatches.clear()
+    if _isframe(sheet):
+        sheet.addUndoSelection()
+    n = sheet.restoreHiddenRows()
     vd.status(f'unhid {n} rows')
 
 
@@ -104,6 +221,11 @@ def saveSheets(vd, oldfunc, givenpath, *vsheets, **kwargs):
 @Sheet.before
 def beforeLoad(sheet):
     sheet._hiddenRowBatches.clear()  # reload brings back every row
+
+
+@PandasSheet.before
+def reload(sheet):  # PandasSheet.reload does not go through beforeLoad
+    sheet._hiddenRowBatches.clear()
 
 
 Sheet.addCommand('Shift+V', 'hide-selected-rows', 'hideRows(selectedRows or [cursorRow])', 'hide selected rows (or current row) (gShift+V to unhide)')

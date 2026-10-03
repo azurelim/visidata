@@ -1,0 +1,6 @@
+# on a PandasSheet, hide-selected-rows with nothing selected hides the cursor row (the first row has index label 0)
+option global filetype pandas
+open-file sample_data/benchmark.csv
+row 0
+hide-selected-rows
+dup-rows

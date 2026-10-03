@@ -1,6 +1,6 @@
 # VisiData Cheatsheet
 
-Referensi cepat VisiData v3.5.  Semua keybinding di sini diambil langsung dari
+Referensi cepat VisiData v3.5.3 (fork david).  Semua keybinding di sini diambil langsung dari
 registry perintah VisiData, bukan ditulis dari ingatan.  Kolom kedua adalah
 *longname*: nama perintah yang bisa diketik lewat command palette (`Space`) dan
 yang tercatat di cmdlog.
@@ -66,7 +66,8 @@ vd -ro --no-overwrite data.csv     # hanya lihat: data tak bisa diubah, file tak
 | `-ro`, `--readonly` | `False` | kunci data: edit sel, tambah/hapus baris, tambah/hapus/rename kolom ditolak |
 | `--no-overwrite` | | jangan pernah menimpa file yang sudah ada saat menyimpan (`--overwrite=n`) |
 
-Opsi apa pun bisa dijadikan permanen di `~/.visidatarc`, misalnya
+`vd -h` menampilkan **semua** opsi beserta default dan penjelasannya, langsung
+di terminal.  Opsi apa pun bisa dijadikan permanen di `~/.visidatarc`, misalnya
 `options.quitguard = True`.  Lihat [customize.md](customize.md).
 
 ---
@@ -92,6 +93,15 @@ Opsi apa pun bisa dijadikan permanen di `~/.visidatarc`, misalnya
 | `Ctrl+L` | redraw | gambar ulang layar |
 | `Ctrl+Z` | suspend | suspend proses (kembali dengan `fg`) |
 | `Ctrl+V` | show-version | tampilkan versi |
+
+**Penanda di status bar** (kanan bawah):
+
+| Penanda | Arti |
+|---|---|
+| `[M]` | sheet sudah diubah dan belum disimpan |
+| `[RO]` | sheet readonly (`-ro`): data tak bisa diubah, lihat bagian 9a |
+| `[NO-OW]` | `--no-overwrite`: file yang sudah ada tak akan ditimpa |
+| `[N hidden]` | ada N baris yang disembunyikan (`Shift+V`); `gShift+V` untuk menampilkan |
 
 Menu atas: `Alt+f` File, `Alt+e` Edit, `Alt+v` View, `Alt+c` Column,
 `Alt+r` Row, `Alt+d` Data, `Alt+p` Plot, `Alt+s` System, `Alt+h` Help.
@@ -214,8 +224,11 @@ kolom yang dipilih di sheet sumber.
 
 Pola "filter" di VisiData: **pilih** baris (`|`, `z|`, `,`), lalu `"` (sheet
 baru) atau `zShift+V` (di sheet yang sama; kembalikan dengan `gShift+V`).
-Baris tersembunyi tidak ikut dihitung, dicari, maupun disimpan, dan status bar
-menampilkan `[N hidden]`.  Menyembunyikan baris tetap bisa dalam mode `-ro`.
+Baris tersembunyi tidak ikut dihitung atau dicari, dan status bar menampilkan
+`[N hidden]`.  Hide **bukan** hapus: `Ctrl+S`, `gCtrl+S` dan save kolom tetap
+menulis semua baris, di posisi aslinya.  Hanya `gd`/`d` yang membuat baris tidak
+tersimpan.  Menyembunyikan baris tetap bisa dalam mode `-ro`.  Untuk menyalin
+hanya baris yang terlihat ke sheet baru, pakai `g"` (dup-rows).
 
 ---
 
@@ -253,18 +266,34 @@ menampilkan `[N hidden]`.  Menyembunyikan baris tetap bisa dalam mode `-ro`.
 | `Shift+J` / `Shift+K` | slide-down / slide-up | geser baris turun / naik |
 | `zCtrl+S` | commit-sheet | tulis perubahan kembali ke sumber (**tidak bisa di-undo**) |
 
-Dengan `-ro` / `--readonly`, semua perintah di atas yang mengubah isi sel, menambah
-atau menghapus baris (`a`, `ga`, `p`, `P`, `d`, `gd`, `x`, `gx`), dan menambah
-kolom (`za`, `gza`, termasuk kolom turunan seperti `=` dan split), dan
-me-rename kolom (`^`, `z^`, `g^`, `gz^`) ditolak dengan pesan `sheet is readonly`.
-`Ctrl+O` tetap membuka sel di `$EDITOR` supaya isinya bisa diseleksi dan
-disalin.  Kalau `$EDITOR` adalah vim/nvim/vi, editor dibuka dengan `-M -R` sehingga
-buffer tak bisa diubah; untuk editor lain, apa pun yang diubah dibuang.  Di Columns Sheet (`Shift+C`), menghapus/menambah baris (= kolom) dan mengedit
-`name` juga ditolak; tipe dan lebar kolom tetap bisa diubah.  Hide kolom (`-`),
-hide baris (`Shift+V`, `zShift+V`), geser baris (`J`/`K`), mengurutkan, dan menyimpan tetap bisa (tambahkan
-`--no-overwrite` agar file tak tertimpa).  Untuk membuka
-kunci di tengah sesi, tekan `zO` (opsi sheet ini) lalu ubah `readonly`;
-`Shift+O` (opsi global) tidak cukup untuk file yang dibuka dari command line.
+Dalam mode `-ro`, sebagian besar perintah di atas ditolak; lihat bagian 9a.
+
+---
+
+## 9a. Mode readonly (`-ro` / `--readonly`)
+
+Untuk melihat dan menganalisis data tanpa risiko mengubahnya.
+
+```bash
+vd -ro data.csv                    # data terkunci
+vd -ro --no-overwrite data.csv     # data terkunci DAN file tak bisa ditimpa saat save
+```
+
+| Ditolak (pesan `sheet is readonly`) | Tetap bisa |
+|---|---|
+| edit sel: `e`, `ge`, `g=`, `z=`, `Del`, `zd`, `f`, `gi`, `g*`, paste `zp`/`gzp` | navigasi, cari, pilih baris |
+| tambah/hapus baris: `a`, `ga`, `p`, `P`, `d`, `gd`, `x`, `gx` | sort, freq, describe, pivot, plot |
+| tambah kolom: `za`, `gza`, `=`, `:`, `;`, `i`, ... | hide kolom (`-`) dan hide baris (`Shift+V`, `zShift+V`) |
+| rename kolom: `^`, `z^`, `g^`, `gz^` | geser baris (`J`/`K`), ubah tipe dan lebar kolom |
+| di Columns Sheet: hapus/tambah baris (= kolom), edit `name` | `"` (sheet baru berisi baris terpilih), save |
+
+- `Ctrl+O` tetap membuka sel di `$EDITOR` supaya isinya bisa **diseleksi dan
+  disalin**.  vim/nvim/vi dibuka dengan `-M -R` sehingga buffer tak bisa
+  diubah; untuk editor lain, apa pun yang diubah dibuang saat keluar.
+- `-ro` **tidak** melindungi file: berbeda dengan VisiData asli, di fork ini
+  perlindungan file adalah `--no-overwrite`.  Pakai keduanya kalau perlu.
+- Membuka kunci di tengah sesi: `zShift+O` (opsi sheet ini), ubah `readonly`.
+  `Shift+O` (opsi global) tidak cukup untuk file yang dibuka dari command line.
 
 ---
 
@@ -278,6 +307,8 @@ kunci di tengah sesi, tekan `zO` (opsi sheet ini) lalu ubah `readonly`;
 | `*` | addcol-regex-subst | kolom baru hasil cari-ganti regex |
 | `z;` | addcol-shell | kolom baru dari perintah shell (`$namaKolom` jadi variabel) |
 | `i` | addcol-incr | kolom nomor urut |
+| `zi` | addcol-incr-step | kolom nomor urut dengan langkah N |
+| (`Space`) | addcol-incr-key | nomor urut yang mulai ulang setiap nilai kolom kunci berganti |
 | `w` | addcol-window | kolom berisi jendela baris sebelum/sesudah (untuk moving average) |
 | `'` | freeze-col | salinan beku kolom (nilai dihitung sekali) |
 | `g'` | freeze-sheet | salinan beku seluruh sheet |
@@ -434,7 +465,9 @@ Lihat [macros.md](macros.md) dan [save-restore.md](save-restore.md).
 | `Ctrl+T` | Threads | proses yang sedang berjalan |
 | `Ctrl+Y` / `zCtrl+Y` | Python object | lihat baris / sel sebagai objek Python |
 
-Dari Python, `vd.view(df)` membuka DataFrame pandas/polars sebagai tabel; untuk polars, `sheet.df` mengembalikan hasil edit.  Lihat [formats.md](formats.md#dataframes).
+Dari Python, `vd.view(obj)` membuka DataFrame pandas/polars, array numpy (1-D,
+2-D, atau terstruktur), dan Table/RecordBatch pyarrow sebagai tabel; untuk
+polars, `sheet.df` mengembalikan hasil edit.  Lihat [formats.md](formats.md#dataframes).
 
 **DirSheet** (`vd folder/`): `Enter` buka file, `gEnter` buka semua file
 terpilih, `` ` `` ke folder induk, `Ctrl+O` buka di `$EDITOR`.
@@ -447,7 +480,8 @@ terpilih, `` ` `` ke folder induk, `Ctrl+O` buka di `$EDITOR`.
 : arahkan ke kolom, `Shift+F`.
 
 **Filter baris yang mengandung teks tertentu**
-: `|` ketik regex, `Enter`, lalu `"` untuk sheet berisi hasilnya saja.
+: `|` ketik regex, `Enter`, lalu `"` untuk sheet berisi hasilnya saja, atau
+`zShift+V` untuk menyaring di sheet yang sama (`gShift+V` mengembalikan).
 
 **Filter dengan kondisi angka**
 : set tipe dulu (`#` atau `%`), `z|` ketik `umur >= 30`, lalu `"`.
@@ -471,6 +505,10 @@ adalah satu kombinasi unik.
 
 **Jelajahi JSON bersarang**
 : buka file, `(` pada kolom berisi dict/list, `zShift+M` untuk memecah list jadi baris.
+
+**Melihat data tanpa risiko mengubahnya**
+: `vd -ro --no-overwrite data.csv`; saring dengan `|` lalu `zShift+V`; salin
+sebagian isi sel panjang dengan `Ctrl+O` (vim terbuka read-only).
 
 **Ulangi pekerjaan yang sama besok**
 : `Ctrl+D` simpan `kerja.vdj`, besok jalankan `vd -p kerja.vdj`.

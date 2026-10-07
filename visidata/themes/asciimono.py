@@ -90,6 +90,6 @@ vd.themes['asciimono'] = dict(
     disp_menu_more='>',
     disp_menu_push='+',
     disp_menu_input='_',
-    disp_menu_fmt='_.;"`\\ ASCII mono /\':._',
+    disp_menu_fmt='| VisiData {vd.version} | asciimono',
     plot_colors = 'white',
 )

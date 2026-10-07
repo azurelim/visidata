@@ -105,6 +105,7 @@ A few non-default themes are also packaged with VisiData:
 - [`light`](https://github.com/saulpw/visidata/blob/develop/visidata/themes/light.py): light-mode color scheme
 - [`ascii8`](https://github.com/saulpw/visidata/blob/develop/visidata/themes/ascii8.py): ascii characters and basic 8-colors only
 - [`asciimono`](https://github.com/saulpw/visidata/blob/develop/visidata/themes/asciimono.py): ascii characters and default colors only
+- [`github_light`, `github_dark`](https://github.com/saulpw/visidata/blob/develop/visidata/themes/github.py): GitHub-inspired light and dark schemes, with text at WCAG AA contrast or better
 
 To use VisiData on a classic [DEC VT102](https://terminals-wiki.org/wiki/index.php/DEC_VT102) terminal:
 

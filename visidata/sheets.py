@@ -1029,6 +1029,9 @@ class TableSheet(BaseSheet):
 
                     cattr = self._colorize(col, row, cellval)
                     cattr = update_attr(cattr, basecellcattr)
+                    if rowidx == self.cursorRowIndex and col is self.cursorCol:
+                        # by index, not identity: some sheets (PandasSheet) return a new row object on every access
+                        cattr = update_attr(cattr, colors.color_current_cell, 3)
                     bottomcattr = update_attr(cattr, color_multiline_bottom) if height > 1 else cattr
 
                     note = getattr(cellval, 'note', None)

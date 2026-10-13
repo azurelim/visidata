@@ -1,7 +1,7 @@
 import sys
 from functools import partial
 
-from visidata import VisiData, vd, Sheet, date, datedelta, boolean, anytype, Path, options, Column, asyncthread, Progress, undoAttrCopyFunc, run
+from visidata import VisiData, vd, Sheet, date, datedelta, boolean, anytype, Path, options, Column, SettableColumn, asyncthread, Progress, undoAttrCopyFunc, run
 
 @VisiData.api
 def open_pandas(vd, p):
@@ -292,7 +292,28 @@ class PandasSheet(Sheet):
             self._selectedMask = pd.Series(False, index=self.df.index)
 
     def rowid(self, row):
-        return getattr(row, 'name', None) or ''
+        # the index label; label 0 is a real row, so only a missing name maps to ''
+        name = getattr(row, 'name', None)
+        return '' if name is None else name
+
+    def _settableCols(self):
+        return [c for c in self.columns if isinstance(c, SettableColumn)]
+
+    def _rekeyStores(self, relabel):
+        '''Move SettableColumn values to follow their rows across a renumbering.
+
+        SettableColumn stores values under rowid(), which here is the index
+        label, and every insert or delete renumbers the index. *relabel* maps
+        old label -> new label; values of rows missing from it are dropped.'''
+        for c in self._settableCols():
+            c._store = {relabel[k]: v for k, v in c._store.items() if k in relabel}
+
+    def _snapshotStores(self):
+        return [(c, dict(c._store)) for c in self._settableCols()]
+
+    def _restoreStores(self, snapshot):
+        for c, store in snapshot:
+            c._store = dict(store)
 
     # Base selection API. Refer to GH #266: using id() will not identify
     # pandas rows since iterating on rows / selecting rows will return
@@ -437,8 +458,10 @@ class PandasSheet(Sheet):
                               for c, dt in self.df.dtypes.items()
                               if c in newdf.columns}, errors='ignore')
 
+        nold = len(self.df)
         self.df = pd.concat((self.df.iloc[0:index], newdf, self.df.iloc[index:]))
         self.df.index = pd.RangeIndex(self.nRows)
+        self._rekeyStores({i: i if i < index else i + len(newdf) for i in range(nold)})
         self._checkSelectedIndex()
         if undo:
             self.setModified()
@@ -447,6 +470,7 @@ class PandasSheet(Sheet):
     def _deleteRows(self, which):
         pd = vd.importExternal('pandas')
         self.df.drop(which, inplace=True)
+        self._rekeyStores({old: new for new, old in enumerate(self.df.index)})
         self.df.index = pd.RangeIndex(self.nRows)
         self._checkSelectedIndex()
 
@@ -457,6 +481,9 @@ class PandasSheet(Sheet):
     def delete_row(self, rowidx):
         vd.importExternal('pandas')
         oldrow = self.df.iloc[rowidx:rowidx+1]
+        # registered first so it runs last on undo, after addRows has moved the
+        # values back, and puts back what the deleted row held
+        vd.addUndo(self._restoreStores, self._snapshotStores())
 
         # Use to_dict() here to work around an edge case when applying undos.
         # As an action is undone, its entry gets removed from the cmdlog sheet.
@@ -472,6 +499,7 @@ class PandasSheet(Sheet):
         '''Delete rows for which func(row) is true.  Returns number of deleted rows.'''
         pd = vd.importExternal('pandas')
         nRows = self.nRows
+        vd.addUndo(self._restoreStores, self._snapshotStores())   # runs after the df is back
         vd.addUndo(setattr, self, 'df', self.df.copy())
 
         keep = ~by
@@ -481,6 +509,7 @@ class PandasSheet(Sheet):
         mask = self._selectedMask[keep].reset_index(drop=True)
 
         self.df = self.df[keep]
+        self._rekeyStores({old: new for new, old in enumerate(self.df.index)})
         self.df.index = pd.RangeIndex(self.nRows)
         self._selectedMask = mask
         ndeleted = nRows - self.nRows
@@ -884,3 +913,101 @@ def test_setValue_blank_keeps_the_column_numeric(vd):
     }
     assert list(vs.df['i'][1:]) == [2], 'the other values must survive'
     assert vs.df['i'].iloc[0] is pd.NA
+
+
+def _settable_sheet(vd, n=12, filled=range(5, 10)):
+    'A PandasSheet of n rows (a = 0..n-1) with a SettableColumn holding 1.. on the rows in *filled*.'
+    import pandas as pd
+    from visidata import SettableColumn
+
+    vs = PandasSheet('t', source=pd.DataFrame({'a': range(n)}))
+    vd.sync(vs.reload())
+    col = SettableColumn('new')
+    vs.addColumn(col)
+    for v, i in enumerate(filled, start=1):
+        col.setValue(vs.rows[i], v)
+    return vs, col
+
+
+def _settable_by_a(vs, col):
+    'Map the value of column a to the value of the settable column, for rows that have one.'
+    return {vs.rows[i]['a']: col.getValue(vs.rows[i]) for i in range(vs.nRows)
+            if col.getValue(vs.rows[i]) is not None}
+
+
+def test_settable_column_follows_deleted_row(vd):
+    '''SettableColumn keys its values by rowid, and a PandasSheet renumbers its
+    index after a delete; the values stayed on the old labels and ended up one
+    row too low.'''
+    try:
+        import pandas
+    except ImportError:
+        return
+
+    vs, col = _settable_sheet(vd)
+    vs.delete_row(0)
+    assert _settable_by_a(vs, col) == {5: 1, 6: 2, 7: 3, 8: 4, 9: 5}
+
+    vs.delete_row(vs.nRows - 1)         # below the filled rows: nothing moves
+    assert _settable_by_a(vs, col) == {5: 1, 6: 2, 7: 3, 8: 4, 9: 5}
+
+    vs.delete_row(6)                     # the row holding a=7 and its value 3 go together
+    assert _settable_by_a(vs, col) == {5: 1, 6: 2, 8: 4, 9: 5}
+
+
+def test_settable_column_follows_deleted_selection(vd):
+    try:
+        import pandas
+    except ImportError:
+        return
+
+    vs, col = _settable_sheet(vd)
+    vs.select([vs.rows[0], vs.rows[1], vs.rows[6]])
+    vd.sync()
+    vs.deleteSelected()
+    assert _settable_by_a(vs, col) == {5: 1, 7: 3, 8: 4, 9: 5}   # a=6 held 2 and was deleted
+
+
+def test_settable_column_follows_inserted_row(vd):
+    try:
+        import pandas
+    except ImportError:
+        return
+
+    vs, col = _settable_sheet(vd)
+    vs.addRows(vs.newRows(2), 0)                  # in front of everything
+    assert [vs.rows[i]['a'] for i in (7, 11)] == [5, 9]
+    assert [col.getValue(vs.rows[i]) for i in (7, 11)] == [1, 5]
+    assert col.getValue(vs.rows[0]) is None and col.getValue(vs.rows[1]) is None
+
+    vs, col = _settable_sheet(vd)
+    vs.addRows(vs.newRows(1), 7)                  # in the middle of the filled rows
+    assert [col.getValue(vs.rows[i]) for i in range(5, 11)] == [1, 2, None, 3, 4, 5]
+
+
+def test_settable_column_survives_undo_of_delete(vd):
+    '''Undo puts a deleted row back, with the value it held.'''
+    from unittest.mock import patch
+    try:
+        import pandas
+    except ImportError:
+        return
+
+    def delete_row(vs):
+        vs.delete_row(6)
+
+    def delete_selected(vs):
+        vs.select([vs.rows[6]])
+        vd.sync()
+        vs.deleteSelected()
+
+    for delete in (delete_row, delete_selected):
+        vs, col = _settable_sheet(vd)
+        before = _settable_by_a(vs, col)
+        with patch.object(vd, 'addUndo') as m:
+            delete(vs)
+        assert 6 not in _settable_by_a(vs, col)
+        for call in reversed(m.call_args_list):           # how vd.undo() replays them
+            func, *args = call[0]
+            func(*args, **call[1])
+        assert _settable_by_a(vs, col) == before

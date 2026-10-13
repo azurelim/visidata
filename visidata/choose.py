@@ -33,9 +33,19 @@ def chooseFancy(vd, choices):
         vs.reload()
         vs.setKeys([vs.column('key')])
         vd.push(vs)
-        chosen = vd.runresult()
-        vd.remove(vs)
-        return chosen
+
+        # commands run in the chooser are part of the command that opened it:
+        # keep them out of the cmdlog (and macros), and hand the choice back to that command
+        hooks = vd.beforeExecHooks
+        hookidx = hooks.index(vd.cmdlog.beforeExecHook)
+        del hooks[hookidx]
+        cmd, vd.activeCommand = vd.activeCommand, None
+        try:
+            return vd.runresult()
+        finally:
+            hooks.insert(hookidx, vd.cmdlog.beforeExecHook)
+            vd.activeCommand = cmd
+            vd.remove(vs)
 
 
 @VisiData.api
@@ -65,7 +75,7 @@ def chooseMany(vd, choices, type=''):
                 if ret:
                     raise ReturnValue(ret)
                 return v, i
-            chosenstr = vd.input(prompt+': ', completer=CompleteKey(choice_keys), bindings={'^X': throw_fancy}, type=type)
+            chosenstr = vd.input(prompt+': ', completer=CompleteKey(choice_keys), bindings={'Ctrl+X': throw_fancy}, type=type)
             for c in chosenstr.split():
                 if c in choice_keys:
                     chosen.append(c)
@@ -82,3 +92,4 @@ def chooseMany(vd, choices, type=''):
 
 ChoiceSheet.addCommand('Enter', 'choose-rows', 'makeChoice([cursorRow])')
 ChoiceSheet.addCommand('gEnter', 'choose-rows-selected', 'makeChoice(onlySelectedRows)')
+ChoiceSheet.addCommand('q', 'quit-sheet', 'makeChoice([])', 'return to the prompt without choosing')

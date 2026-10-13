@@ -307,7 +307,7 @@ def inputPythonExpr(sheet):
         with SuspendCurses():
             code.InteractiveConsole(locals=locals()).interact()
         return v, i
-    return vd.input("eval: ", "expr", completer=visidata.CompleteExpr(), bindings={'^X': launch_repl})
+    return vd.input("eval: ", "expr", completer=visidata.CompleteExpr(), bindings={'Ctrl+X': launch_repl})
 
 BaseSheet.addCommand('Ctrl+X', 'pyobj-expr', 'expr=inputPythonExpr(); vd.push(PyobjSheet(expr, source=sheet.evalExpr(expr)))', 'evaluate Python expression and open result as Python object')
 BaseSheet.addCommand('', 'exec-python', 'expr = input("exec: ", "expr", completer=CompleteExpr()); exec(expr, getGlobals(), LazyChainMap(sheet, *vd.contexts, locals=vd.getGlobals()))', 'execute Python statement with expression scope')

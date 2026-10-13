@@ -8,7 +8,7 @@ import os
 import itertools
 import platform
 
-from visidata import VisiData, vd, asyncthread, SettableColumn
+from visidata import VisiData, vd, asyncthread, SettableColumn, CompleteKey
 from visidata import Sheet, Path, Column
 
 if (
@@ -92,7 +92,7 @@ def setColClipboard(sheet):
 
 @Sheet.api
 def syscopyCells(sheet, cols, rows, filetype=None):
-    filetype = filetype or vd.input("copy %d %s as filetype: " % (len(rows), sheet.rowtype), value=sheet.options.save_filetype or 'tsv')
+    filetype = filetype or vd.input("copy %d %s as filetype: " % (len(rows), sheet.rowtype), value=sheet.options.save_filetype or 'tsv', completer=CompleteKey(sheet.saveFiletypes))
     sheet.syscopyCells_async(cols, rows, filetype)
 
 

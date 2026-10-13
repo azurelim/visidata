@@ -120,6 +120,12 @@ def saveCols(vd, cols):
     vd.saveSheets(path, vs)
 
 
+@BaseSheet.property
+def saveFiletypes(sheet):
+    'Return sorted list of the filetypes that *sheet* has a saver for.'
+    return sorted(set(k[len('save_'):] for k in dir(sheet)+dir(vd) if k.startswith('save_')))
+
+
 @VisiData.api
 def saveSheets(vd, givenpath, *vsheets, confirm_overwrite=True):
     '''Save all *vsheets* to *givenpath*. Async.

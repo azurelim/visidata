@@ -19,10 +19,11 @@ def markdown_escape(s, style='orgmode'):
     return ret
 
 def markdown_colhdr(col):
+    width = col.width or options.default_width  # None until the column is first drawn
     if vd.isNumeric(col):
-        return ('-' * (col.width-1)) + ':'
+        return ('-' * (width-1)) + ':'
     else:
-        return '-' * (col.width or options.default_width)
+        return '-' * width
 
 def write_md(p, *vsheets, md_style='orgmode'):
     'pipe tables compatible with org-mode'
@@ -72,3 +73,23 @@ def save_md(vd, p, *sheets):
 @VisiData.api
 def save_jira(vd, p, *sheets):
     write_md(p, *sheets, md_style='jira')
+
+
+def test_save_md_undrawn_columns(vd):
+    '''A sheet saved before it was ever drawn has col.width None.
+
+    markdown_colhdr() subtracted from it, and the TypeError was swallowed by
+    the async save, so a DataFrame copied with gY as md came out as a header
+    line and nothing else.'''
+    import io
+    from visidata import Path, TableSheet, ItemColumn
+
+    vs = TableSheet('t', rows=[{'a': 1, 'b': 'x'}, {'a': 2, 'b': 'y'}],
+                    columns=[ItemColumn('a', type=int), ItemColumn('b')])
+    assert vs.columns[0].width is None, 'premise: column never had its width set'
+
+    buf = io.StringIO()
+    vd.sync(vd.saveSheets(Path('t.md', fptext=buf), vs, confirm_overwrite=False))
+    lines = buf.getvalue().strip().splitlines()
+    assert len(lines) == 4, buf.getvalue()
+    assert lines[2].replace(' ', '').startswith('|1|x'), lines[2]

@@ -109,6 +109,7 @@ All `csv_*` options are passed unchanged into csv.reader() and csv.writer().
 - save_encoding: encoding passed to codecs.open when saving a file (default: utf8)
 
 ## fixed {#fixed}
+- saved as space-aligned columns, so `gY` then `fixed` copies a table like pandas `df.to_clipboard(excel=False)` (`tsv` matches `excel=True`)
 - loader-specific options
     - `fixed_rows` (default: 1000) number of rows to detect fixed width columns from
     - `fixed_maxcols` (default: 0) max number of fixed-width columns to create (0 is no max)

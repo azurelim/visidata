@@ -21,9 +21,13 @@ def restore_global_state():
     attrs = dict(vd.__dict__)
     commands = {k: dict(v) for k, v in vd.commands.items()}
     bindkeys = {k: dict(v) for k, v in vd.bindkeys.items()}
+    # vd.cmdlog appends its hook here when first created, so a test that
+    # creates one would leave a stale cmdlog hooked in for the next test
+    beforeExecHooks = list(vd.beforeExecHooks)
 
     yield
 
+    vd.beforeExecHooks[:] = beforeExecHooks
     vd.__dict__.clear()
     vd.__dict__.update(attrs)
     vd.commands.clear()

@@ -21,10 +21,12 @@ Sheet.init('_hiddenRowBatches', list)  # stack of batches, one per hide; not cop
 
 
 class FrameBatch:
-    'Rows hidden from a PandasSheet: *frame* holds them, *positions* where each was in the frame before the hide.'
-    def __init__(self, positions, frame):
+    '''Rows hidden from a PandasSheet: *frame* holds them, *positions* where each was in the frame before the hide.
+    *stores* holds what SettableColumns kept for them, as {column: {row number in frame: value}}.'''
+    def __init__(self, positions, frame, stores=None):
         self.positions = positions
         self.frame = frame
+        self.stores = stores or {}
 
     def __len__(self):
         return len(self.frame)
@@ -45,9 +47,11 @@ def addUndoHiddenRows(sheet):
     if _isframe(sheet):
         olddf = sheet.df  # replaced, not modified in place, by hide and unhide
         oldmask = copy(sheet._selectedMask)
+        oldstores = sheet._snapshotStores()  # values are keyed by the index label, which hide and unhide renumber
         def _undo():
             sheet.df = olddf
             sheet._selectedMask = oldmask
+            sheet._restoreStores(oldstores)
             sheet._hiddenRowBatches[:] = oldbatches
     else:
         oldrows = list(sheet.rows)
@@ -116,7 +120,11 @@ def _hideFrameMask(sheet, mask):
     sheet.addUndoHiddenRows()
     sheet.addUndoSelection()
     df = sheet.df
-    batch = FrameBatch(np.flatnonzero(mask), df[mask].copy())
+    hidden = df.index[mask].tolist()
+    stores = {c: {j: c._store[label] for j, label in enumerate(hidden) if label in c._store}
+              for c in sheet._settableCols()}
+    batch = FrameBatch(np.flatnonzero(mask), df[mask].copy(), stores)
+    sheet._rekeyStores({label: new for new, label in enumerate(df.index[~mask].tolist())})
     keep = df[~mask].copy()  # copy: later cell edits must not write to a view of the old frame
     keep.index = pd.RangeIndex(len(keep))
     selected = sheet._selectedMask[~mask].reset_index(drop=True)  # hidden rows leave the selection
@@ -127,14 +135,24 @@ def _hideFrameMask(sheet, mask):
 
 
 def _frame_with_hidden(sheet):
-    'Return (frame, selected mask) of a PandasSheet with hidden rows put back, renumbered from 0 and sorted if the sheet is.'
+    '''Return (frame, selected mask, stores) of a PandasSheet with hidden rows put back, renumbered from 0 and sorted if the sheet is.
+    *stores* is {column: {new row number: value}} for the SettableColumns, which follow their rows.'''
     pd = vd.importExternal('pandas')
     np = vd.importExternal('numpy')
     sheet._checkSelectedIndex()
     frame = sheet.df
     selected = sheet._selectedMask.to_numpy()
+    # every row gets a token that survives the shuffling below: shown rows their
+    # position now, hidden rows a number past those, in the order they come back
+    track = np.arange(len(frame))
+    labelpos = {label: p for p, label in enumerate(frame.index.tolist())}
+    values = {c: {labelpos[k]: v for k, v in c._store.items() if k in labelpos}
+              for c in sheet._settableCols()}  # {column: {token: value}}
     for batch in reversed(sheet._hiddenRowBatches):  # last hidden first, so each batch's positions are valid again
         n, k = len(frame), len(batch)
+        for c, store in batch.stores.items():
+            if c in values:
+                values[c].update({n + j: v for j, v in store.items()})
         # list.insert at each position in turn, but in one step: row j lands at min(position, n + j)
         dest = np.minimum(batch.positions, n + np.arange(k))
         perm = np.empty(n + k, dtype=np.intp)
@@ -144,14 +162,18 @@ def _frame_with_hidden(sheet):
         perm[~isbatch] = np.arange(n)
         frame = pd.concat((frame, batch.frame))
         selected = np.concatenate((selected, np.zeros(k, dtype=bool)))[perm]
+        track = np.concatenate((track, n + np.arange(k)))[perm]  # the token of a hidden row is its place in the concat
         frame = frame.iloc[perm]
     frame = frame.reset_index(drop=True)
     if sheet._ordering and sheet._hiddenRowBatches:  # rows may have been sorted since they were hidden
         ordering = sheet.ordering[::-1]  # the same by/ascending as PandasSheet.sort
         frame = frame.sort_values(by=[c.expr for c, rev in ordering], ascending=[not rev for c, rev in ordering], kind='stable')
         selected = selected[frame.index.to_numpy()]
+        track = track[frame.index.to_numpy()]
         frame = frame.reset_index(drop=True)
-    return frame, pd.Series(selected, index=frame.index)
+    stores = {c: {pos: vals[tok] for pos, tok in enumerate(track.tolist()) if tok in vals}
+              for c, vals in values.items()}
+    return frame, pd.Series(selected, index=frame.index), stores
 
 
 @Sheet.api
@@ -179,9 +201,11 @@ def restoreHiddenRows(sheet):
     if not n:
         return 0
     if _isframe(sheet):
-        frame, selected = _frame_with_hidden(sheet)
+        frame, selected, stores = _frame_with_hidden(sheet)
         sheet.df = frame  # replaces the frame inside sheet.rows; sheet.rows stays the same object
         sheet._selectedMask = selected
+        for c, store in stores.items():
+            c._store = store
     else:
         sheet.rows[:] = sheet.rowsWithHidden()  # must not reassign sheet.rows
     sheet._hiddenRowBatches.clear()
@@ -209,8 +233,12 @@ def saveSheets(vd, oldfunc, givenpath, *vsheets, **kwargs):
     for vs in vsheets:
         if getattr(vs, 'nHiddenRows', 0):
             withhidden.append(vs)
+            orig = vs
             vs = copy(vs)  # the copy starts with nothing hidden
-            vs.rows = withhidden[-1].rowsWithHidden()
+            vs.rows = orig.rowsWithHidden()
+            if _isframe(orig):  # the copy's own columns hold values keyed by the renumbered labels
+                for c, store in _frame_with_hidden(orig)[2].items():
+                    vs.columns[orig.columns.index(c)]._store = store
         tosave.append(vs)
     ret = oldfunc(vd, givenpath, *tosave, **kwargs)
     for vs in withhidden:

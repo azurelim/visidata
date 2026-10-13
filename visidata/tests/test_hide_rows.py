@@ -171,3 +171,92 @@ class TestPandasHideRows:
         vs.hideRows([vs.rows[1]])
         vd.sync(vs.reload())
         assert _a(vs) == [0, 1, 2, 3, 4] and vs.nHiddenRows == 0
+
+
+# SettableColumn keeps its values by index label, which hiding renumbers: the values
+# of a new column must follow their rows out of the view and back into it
+def _settable(n=12):
+    pytest.importorskip('pandas')
+    from visidata.loaders._pandas import _settable_sheet
+    return _settable_sheet(vd, n)       # a = 0..n-1, new = 1..5 on a = 5..9
+
+
+def _new_by_a(vs):
+    return {vs.rows[i]['a']: vs.column('new').getValue(vs.rows[i]) for i in range(vs.nRows)
+            if vs.column('new').getValue(vs.rows[i]) is not None}
+
+
+class TestPandasHideRowsSettableColumn:
+    FILLED = {5: 1, 6: 2, 7: 3, 8: 4, 9: 5}
+
+    def test_values_follow_rows_when_others_are_hidden(self):
+        vs, col = _settable()
+        vs.hideRows([vs.rows[0], vs.rows[1]])
+        assert _new_by_a(vs) == self.FILLED
+        vs.unhideRows()
+        assert _new_by_a(vs) == self.FILLED
+
+    def test_hidden_rows_keep_their_values(self):
+        vs, col = _settable()
+        vs.hideRows([vs.rows[6], vs.rows[8]])       # a=6 and a=8 hold 2 and 4
+        assert _new_by_a(vs) == {5: 1, 7: 3, 9: 5}
+        vs.unhideRows()
+        assert _new_by_a(vs) == self.FILLED
+
+    def test_two_batches(self):
+        vs, col = _settable()
+        vs.hideRows([vs.rows[6]])
+        vs.hideRows([vs.rows[0], vs.rows[6]])       # a=0 and, now at position 6, a=7
+        assert _new_by_a(vs) == {5: 1, 8: 4, 9: 5}
+        vs.unhideRows()
+        assert _new_by_a(vs) == self.FILLED
+
+    def test_sorted_while_hidden(self):
+        vs, col = _settable()
+        vs.hideRows([vs.rows[6], vs.rows[0]])
+        vs._ordering = [(vs.column('a'), True)]
+        vs.sort()
+        assert _new_by_a(vs) == {5: 1, 7: 3, 8: 4, 9: 5}
+        vs.unhideRows()
+        assert vs.df['a'].tolist() == list(range(11, -1, -1))
+        assert _new_by_a(vs) == self.FILLED
+
+    def test_value_set_while_hidden_survives(self):
+        vs, col = _settable()
+        vs.hideRows([vs.rows[0]])
+        col.setValue(vs.rows[0], 'x')               # a=1
+        vs.unhideRows()
+        assert _new_by_a(vs) == {**self.FILLED, 1: 'x'}
+
+    @staticmethod
+    def _undo(action):
+        'Run *action*, then replay the undos it registered the way vd.undo() does.'
+        from unittest.mock import patch
+        with patch.object(vd, 'addUndo') as m:
+            action()
+        for call in reversed(m.call_args_list):
+            func, *args = call[0]
+            func(*args, **call[1])
+
+    def test_undo_of_hide(self):
+        vs, col = _settable()
+        self._undo(lambda: vs.hideRows([vs.rows[0], vs.rows[6]]))
+        assert vs.nHiddenRows == 0
+        assert _new_by_a(vs) == self.FILLED
+
+    def test_undo_of_unhide(self):
+        vs, col = _settable()
+        vs.hideRows([vs.rows[0], vs.rows[6]])
+        self._undo(vs.unhideRows)
+        assert vs.nHiddenRows == 2
+        assert _new_by_a(vs) == {5: 1, 7: 3, 8: 4, 9: 5}    # a=6 is hidden again, with its value
+        vs.unhideRows()
+        assert _new_by_a(vs) == self.FILLED
+
+    def test_hidden_rows_are_saved_with_their_values(self, tmp_path):
+        vs, col = _settable(10)
+        vs.hideRows([vs.rows[0], vs.rows[6]])
+        p = Path(tmp_path / 'out.tsv')
+        vd.sync(vd.saveSheets(p, vs, confirm_overwrite=False))
+        assert p.read_text().split('\n')[1:11] == ['0\t', '1\t', '2\t', '3\t', '4\t', '5\t1', '6\t2', '7\t3', '8\t4', '9\t5']
+        assert _new_by_a(vs) == {5: 1, 7: 3, 8: 4, 9: 5}

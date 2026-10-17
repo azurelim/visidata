@@ -278,7 +278,7 @@ class Path(os.PathLike):
                 return os.fdopen(vd._stdin.fileno(), 'rb')
             elif 'w' in mode or 'a' in mode:
                 # convert 'a' to 'w' for stdout: https://bugs.python.org/issue27805
-                return os.dup(vd._stdout.fileno())
+                return open(os.dup(vd._stdout.fileno()), 'wb')
             else:
                 vd.error(f'invalid mode `{mode}` for Path.open()')
                 return sys.stderr

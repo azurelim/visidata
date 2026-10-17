@@ -98,6 +98,23 @@ When closing an issue for a feature that's already been implemented, the comment
 
 ## Branch and Merge Workflow
 
+### This fork: work on `david`, not `develop`
+
+This repository is a fork of saulpw/visidata.  The rest of this file is
+upstream's workflow; wherever it says to commit to or branch off **develop**,
+in this fork that means **david**:
+
+- `develop` mirrors upstream develop exactly.  Never commit to it; it only
+  fast-forwards to `github/develop`.
+- Commit all fork work to `david` (linear on top of `develop`), or to a side
+  branch off `david`.
+- Sync upstream by fast-forwarding `develop`, then `git merge --no-ff develop`
+  into `david`.  Never rebase `david`: it is pushed, and the `vX.Y.Z-david`
+  release tags point at its commits.
+- Fork versions are annotated `vX.Y.Z-david` tags on a `[release] version X.Y.Z`
+  commit, not branches.
+- Do not push; the fork maintainer pushes to `bitbucket` and `github`.
+
 In general:
 - Commits should be **rebased** instead of merged, for a more linear and less cluttered commit log
 - Try to **squash features** into a single commit (but don't over-squash either)

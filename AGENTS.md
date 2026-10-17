@@ -37,6 +37,7 @@
 
 ## Commit & Pull Request Guidelines
 - Base PRs on `develop` (not `stable`).
+- In this fork, commit to `david`, never `develop` (which mirrors upstream); see "This fork" in `dev/GIT.md`.
 - Follow existing short, imperative subjects; optional scope prefixes like `[test]`, `[docs]`, `[vdsql]`.
 - Keep commits focused and include tests/docs for behavior changes.
 - PRs should include problem, approach, risks, and linked issues; add screenshots/gifs and reproducible `.vd` scripts for UI changes.

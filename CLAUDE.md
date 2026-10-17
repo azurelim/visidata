@@ -214,6 +214,7 @@ Use this when making commits or preparing pull requests.
 - Commit message format and conventions
 - Issue tracking in code
 - Branch and merge workflow (PRs target `develop`, not `stable`)
+- **This fork:** commit to `david`; `develop` only mirrors upstream
 - Patch-safe commit marking
 
 ### [dev/DOCS.md](dev/DOCS.md) - Documentation Writing

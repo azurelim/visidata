@@ -69,3 +69,13 @@ class TestVisidataPath:
         assert rf.read(-1) == 'hello\nworld\n'
         rf.close()
         assert rf.closed is True
+
+    def test_open_bytes_stdout(self, tmp_path, monkeypatch):
+        'binary savers (arrow, npy, eml) write to `-` through a file object'
+        from visidata import vd
+        out = tmp_path / 'stdout'
+        with open(out, 'w') as stdout:
+            monkeypatch.setattr(vd, '_stdout', stdout, raising=False)
+            with Path('-').open_bytes(mode='w') as fp:
+                fp.write(b'\x00bin')
+        assert out.read_bytes() == b'\x00bin'

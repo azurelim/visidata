@@ -1,6 +1,6 @@
 'VisiData: a curses interface for exploring and arranging tabular data'
 
-__version__ = '3.5.3'
+__version__ = '3.5.4'
 __version_info__ = 'VisiData v' + __version__
 __author__ = 'Saul Pwanson <vd@saul.pw>'
 __maintainer__ = 'David Lim <azure.david.lim@gmail.com>'  # this fork

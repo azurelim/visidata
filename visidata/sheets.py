@@ -105,6 +105,8 @@ class LazyComputeRow:
         return str(self.as_dict())
 
     def as_dict(self):
+        if self.col in self.sheet.visibleCols:
+            raise RecursiveExprException()
         return {c.name:self[c.name] for c in self.sheet.visibleCols}
 
     def __getattr__(self, k):
@@ -469,7 +471,9 @@ class TableSheet(BaseSheet):
     @drawcache_property
     def visibleCols(self):  # non-hidden cols
         'List of non-hidden columns in display order.'
-        return (self.keyCols + [c for c in self.columns if not c.hidden and not c.keycol]) or [Column('', sheet=self)]
+        if not self.columns:
+            return [Column('', sheet=self)]  # cursorCol placeholder: many commands assume one
+        return self.keyCols + [c for c in self.columns if not c.hidden and not c.keycol]
 
     @drawcache_property
     def keyCols(self):
@@ -610,11 +614,8 @@ class TableSheet(BaseSheet):
         'Insert all *cols* into columns after cursor.  Return first column.'
         index = 0
         ccol = self.cursorCol
-        if ccol and not ccol.keycol:
-            try:
-                index = self.columns.index(ccol)+1
-            except ValueError: # when all columns are hidden, the one column shown is not in self.columns
-                index = 0
+        if ccol in self.columns and not ccol.keycol:
+            index = self.columns.index(ccol)+1
 
         self.addColumn(*cols, index=index)
         firstnewcol = [c for c in cols if not c.hidden][0]
@@ -746,7 +747,7 @@ class TableSheet(BaseSheet):
             # cannot in general be calculated properly until after calcColLayout() has
             # determined which columns are visible.
             vrows = self.rows[self.topRowIndex:self.topRowIndex+self.windowHeight]
-            if col.width is None and len(vrows) > 0:
+            if col.width is None and not col.hidden and len(vrows) > 0:
                 measure_rows = vrows if self.nRows > 1000 else self.rows[:1000]  #1964
                 # delayed auto-width: assign _width to skip setModified
                 col._width = max(col.getMaxWidth(measure_rows), minColWidth)
@@ -755,9 +756,8 @@ class TableSheet(BaseSheet):
 
             width = col.width if col.width is not None else self.options.default_width
 
-            # when cursor showing a hidden column
-            if vcolidx >= self.nVisibleCols and vcolidx == self.cursorVisibleColIndex:
-                width = self.options.default_width
+            if col.hidden and vcolidx != self.cursorVisibleColIndex:
+                width = 0
 
             #subtract 1 character of empty space from windowWidth, for the margin to the right of the sheet
             width = min(width, self.windowWidth-x-1)
@@ -1207,11 +1207,13 @@ def quit(vd, *sheets):
 
     remaining = set(vd.stackedSheets) - set(sheets)
     exiting = not remaining
-    if exiting and vd.options.quitguard and not vd._nextCommands:
-        nmodified = sum(1 for vs in sheets if vs.precious and vs.hasBeenModified)
-        modmsg = f' ({nmodified} sheet(s) modified)' if nmodified else ' (nothing modified)'
-        vd.draw_all()
-        vd.confirm(f'exit VisiData{modmsg}? ')
+    if exiting and not vd._nextCommands:
+        nmodified = sum(1 for vs in sheets if vs.options.quitguard and vs.precious and vs.hasBeenModified)
+        nguarded = sum(1 for vs in sheets if vs.options.getonly('quitguard', vs, False))
+        if nmodified or nguarded:  #3173  clean unguarded exit stays silent
+            modmsg = f'{nmodified} sheet(s) modified' if nmodified else f'{nguarded} sheet(s) guarded'
+            vd.draw_all()
+            vd.confirm(f'exit VisiData ({modmsg})? ')
 
     for vs in sheets:
         if not exiting:
@@ -1257,16 +1259,36 @@ def quitAndReleaseMemory(vs):
         vs.confirmQuit('quit')
         vs.rows.clear()
         vs.rows = UNLOADED
+        if isinstance(vs, Sheet):
+            vs._selectedRows.clear()
+        for r in vs.cmdlog_sheet.rows:  # undos hold copies of rows  #3231
+            r.undofuncs = []
         vd.remove(vs)
         vd.allSheets.remove(vs)
 
 
 @Sheet.api
 def async_deepcopy(sheet, rowlist):
+    'Return list to be filled asynchronously with deepcopies of the rows in *rowlist*.'
+    # Values set on a SettableColumn live in the column's _store, keyed by rowid.
+    # A deepcopied row is a new object with a new rowid, so those values must be
+    # remapped onto it, in a store no longer shared with the source column.  #3174
+    stores = []
+    for c in sheet.columns:
+        if isinstance(c, SettableColumn):
+            stores.append((c, c._store))
+            c._store = {}
+
     @asyncthread
     def _async_deepcopy(newlist, oldlist):
         for r in vd.Progress(oldlist, 'copying'):
-            newlist.append(deepcopy(r))
+            newrow = deepcopy(r)
+            newlist.append(newrow)
+            oldid = sheet.rowid(r)
+            newid = sheet.rowid(newrow)
+            for c, oldstore in stores:
+                if oldid in oldstore:
+                    c._store[newid] = oldstore[oldid]
 
     ret = []
     _async_deepcopy(ret, rowlist)

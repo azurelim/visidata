@@ -81,12 +81,13 @@ class ArrowSheet(Sheet):
 
     def read_ipc(self, pa):
         'Return the pyarrow Table in the Arrow IPC file or stream at the source path.'
+        with self.source.open_bytes() as fp:  # read once, so stdin works for either format  #3184
+            buf = pa.py_buffer(fp.read())
+
         try:
-            with pa.OSFile(str(self.source), 'rb') as fp:
-                return pa.ipc.open_file(fp).read_all()
+            return pa.ipc.open_file(buf).read_all()
         except pa.lib.ArrowInvalid:
-            with pa.OSFile(str(self.source), 'rb') as fp:
-                return pa.ipc.open_stream(fp).read_all()
+            return pa.ipc.open_stream(buf).read_all()
 
 
 def arrowSheetFactory(pyobj, *names, **kwargs):

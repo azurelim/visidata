@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run perf tests and report wall time  #2369
 source tests/testenv.sh
+vd_testtmp
 
 # /usr/bin/time -f is GNU-only; $PYTHON is portable and sub-millisecond
 now() { $PYTHON -c 'import time; print(time.time())'; }

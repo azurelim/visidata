@@ -16,6 +16,7 @@ else
     TIMEOUT=""
 fi
 export NO_COLOR=1
+unset ANTHROPIC_API_KEY
 
 # BSD date has no %N, so fall back to whole seconds there
 if [ "$(date +%N)" = "N" ]; then

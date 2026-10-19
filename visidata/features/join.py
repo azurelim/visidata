@@ -37,23 +37,23 @@ def _appendRowsAfterLoading(joinsheet, origsheets):
     if len(colcounts) != 1:
         vd.fail('sheets must have same number of columns for `concat`; use `append` instead')
 
+    if len({tuple(c.name for c in vs.visibleCols) for vs in origsheets}) > 1:
+        vd.warning('column names differ; `concat` matches columns by position')
+
     # rowdef: srcRow, native, so sheet-typed commands still work  #3187
-    srcKeyColNames = {c.name for c in origsheets[0].keyCols}
     joinsheet.columns = []
     origincol = joinsheet.addColumn(SettableColumn('origin_sheet', width=0))  #2929
-    keyedcols = collections.defaultdict(dict)  # name -> { sheet -> col }
+    keyedcols = collections.defaultdict(dict)  # position -> { sheet -> col }
 
     for vs in origsheets:
         joinsheet.rows.extend(vs.rows)
         for r in vs.rows:
             origincol.putValue(r, vs)
-        for c in vs.visibleCols:
-            if not keyedcols[c.name]:
-                newcol = JoinConcatColumn(c.name, keyedcols[c.name], origincol, type=c.type)
-                if c.name in srcKeyColNames:
-                    newcol.keycol = c.keycol
+        for i, c in enumerate(vs.visibleCols):  #3208
+            if not keyedcols[i]:
+                newcol = JoinConcatColumn(c.name, cols=keyedcols[i], type=c.type, keycol=c.keycol)
                 joinsheet.addColumn(newcol)
-            keyedcols[c.name][vs] = c
+            keyedcols[i][vs] = c
 
 
 @VisiData.api
@@ -121,7 +121,7 @@ vd.jointypes = [AttrDict(key=k, desc=v) for k, v in {
     'full': 'all rows from all sheets (union)',
     'diff': 'only rows NOT in all sheets',
     'append': 'all rows from all sheets; columns from all sheets',
-    'concat': 'all rows from all sheets; columns and type from first sheet',
+    'concat': 'all rows from all sheets; columns by position, names and types from first sheet',
     'extend': 'only rows from first sheet; type from first sheet; columns from all sheets',
     'merge': 'all rows from all sheets; where keys match, use latest truthy value',
 }.items()]
@@ -367,9 +367,9 @@ class ConcatColumn(WritableColumn):
 
 class JoinConcatColumn(ConcatColumn):
     'ConcatColumn over native rows; the row\'s source sheet comes from *origincol*.'
-    def __init__(self, name, cols, origincol, **kwargs):
-        super().__init__(name, cols=cols, **kwargs)
-        self.origincol = origincol
+    @property
+    def origincol(self):
+        return self.sheet.column('origin_sheet')  # lookup, not a stored ref: copied sheets get copies of this column
 
     def calcValue(self, row):
         srcCol = self.getColBySheet(self.origincol.getValue(row))
@@ -472,3 +472,5 @@ def test_join_unhashable(vd):
     s2 = Sheet('b', columns=cols(), rows=[{'key': [1, 2], 'val': 'from-b'}])
     kc = JoinKeyColumn('key', keycols=[s1.column('key'), s2.column('key')])
     assert kc.calcValue({s1: s1.rows[0], s2: s2.rows[0]}) == [1, 2]
+
+vd.addGlobals(JoinSheet=JoinSheet, ConcatSheet=ConcatSheet)

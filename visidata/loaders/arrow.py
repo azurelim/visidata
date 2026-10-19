@@ -145,6 +145,8 @@ def save_arrow(vd, p, sheet, streaming=False):
 def save_arrows(vd, p, sheet):
     return vd.save_arrow(p, sheet, streaming=True)
 
+vd.addGlobals(ArrowSheet=ArrowSheet)
+
 
 def test_pyobj_dispatch_arrow(vd):
     'A pyarrow Table or RecordBatch opens as a typed table.'

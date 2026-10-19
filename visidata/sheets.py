@@ -106,7 +106,7 @@ class LazyComputeRow:
 
     def as_dict(self):
         if self.col in self.sheet.visibleCols:
-            raise RecursiveExprException()
+            raise RecursiveExprException(f'as_dict() includes its own column {self.col.name}')  #3210
         return {c.name:self[c.name] for c in self.sheet.visibleCols}
 
     def __getattr__(self, k):
@@ -404,10 +404,8 @@ class TableSheet(BaseSheet):
         return max(c.height for c in cols) if cols else 1
 
     def __deepcopy__(self, memo):
-        'same as __copy__'
-        ret = self.__copy__()
-        memo[id(self)] = ret
-        return ret
+        'Sheets referenced from rows are references, never copied.'
+        return self
 
     def __str__(self):
         return self.name
@@ -417,7 +415,7 @@ class TableSheet(BaseSheet):
 
     @drawcache_property
     def currow(self):
-        return LazyComputeRow(self, self.cursorRow, self.cursorCol)
+        return LazyComputeRow(self, self.cursorRow, curcol=self.cursorCol)
 
     def evalExpr(self, expr:str, row=None, col=None, **kwargs):
         'eval() expr in the context of (row, col), with extra bindings in kwargs'
@@ -661,7 +659,7 @@ class TableSheet(BaseSheet):
 
         if self.cursorVisibleColIndex <= 0:
             self.cursorVisibleColIndex = 0
-        elif self.cursorVisibleColIndex >= len(self.availCols):
+        elif self.cursorVisibleColIndex >= len(self.availCols) and not self.loading:  #3124 columns may not be added yet
             self.cursorVisibleColIndex = len(self.availCols)-1
 
         if self.topRowIndex < 0:
@@ -706,7 +704,8 @@ class TableSheet(BaseSheet):
                 elif self.cursorVisibleColIndex > maxcolidx:
                     # some cases:  1) jumping rightward, so cursor has just moved to a column that is offscreen to the right
                     #              2) when keycols fill entire screen
-                    #              3) during reload, when we have no rows loaded yet
+                    if self.loading and not self.rows:  # no widths measured yet
+                        break
                     self.leftVisibleColIndex += 1
                     continue
 
@@ -747,14 +746,18 @@ class TableSheet(BaseSheet):
             # cannot in general be calculated properly until after calcColLayout() has
             # determined which columns are visible.
             vrows = self.rows[self.topRowIndex:self.topRowIndex+self.windowHeight]
-            if col.width is None and not col.hidden and len(vrows) > 0:
+            width = col.width
+            if width is None and not col.hidden and len(vrows) > 0:
                 measure_rows = vrows if self.nRows > 1000 else self.rows[:1000]  #1964
-                # delayed auto-width: assign _width to skip setModified
-                col._width = max(col.getMaxWidth(measure_rows), minColWidth)
+                width = max(col.getMaxWidth(measure_rows), minColWidth)
                 if vcolidx < self.nVisibleCols-1:  # let last column fill up the max width
-                    col._width = min(col._width, self.options.default_width)
+                    width = min(width, self.options.default_width)
+                if not self.loading or self.nRows > 1000:  #3124 remeasure while rows load
+                    # delayed auto-width: assign _width to skip setModified
+                    col._width = col._autowidth = width
 
-            width = col.width if col.width is not None else self.options.default_width
+            if width is None:
+                width = self.options.default_width
 
             if col.hidden and vcolidx != self.cursorVisibleColIndex:
                 width = 0
@@ -1323,8 +1326,8 @@ Sheet.addCommand('ge', 'setcol-input', 'cursorCol.setValuesTyped(selectedRows, i
 
 Sheet.addCommand('"', 'dup-selected', 'vs=copy(sheet); vs.name += "_selectedref"; vs.reload=lambda vs=vs,rows=selectedRows: setattr(vs, "rows", list(rows)); vd.push(vs)', 'open a duplicate sheet with only the selected rows')
 Sheet.addCommand('g"', 'dup-rows', 'vs=copy(sheet); vs.name+="_copy"; vs.rows=list(rows); status("copied "+vs.name); vs.select(selectedRows); vd.push(vs)', 'open a duplicate sheet with all rows')
-Sheet.addCommand('z"', 'dup-selected-deep', 'vs = deepcopy(sheet); vs.name += "_selecteddeepcopy"; vs.rows = vs.async_deepcopy(selectedRows); vd.push(vs); status("pushed sheet with async deepcopy of selected rows")', 'open duplicate sheet with deepcopy of selected rows')
-Sheet.addCommand('gz"', 'dup-rows-deep', 'vs = deepcopy(sheet); vs.name += "_deepcopy"; vs.rows = vs.async_deepcopy(rows); vd.push(vs); status("pushed sheet with async deepcopy of all rows")', 'open duplicate sheet with deepcopy of all rows')
+Sheet.addCommand('z"', 'dup-selected-deep', 'vs = copy(sheet); vs.name += "_selecteddeepcopy"; vs.rows = vs.async_deepcopy(selectedRows); vd.push(vs); status("pushed sheet with async deepcopy of selected rows")', 'open duplicate sheet with deepcopy of selected rows')
+Sheet.addCommand('gz"', 'dup-rows-deep', 'vs = copy(sheet); vs.name += "_deepcopy"; vs.rows = vs.async_deepcopy(rows); vd.push(vs); status("pushed sheet with async deepcopy of all rows")', 'open duplicate sheet with deepcopy of all rows')
 
 Sheet.addCommand('z~', 'type-any', 'cursorCol.type = anytype', 'set type of current column to anytype')
 Sheet.addCommand('~', 'type-string', 'cursorCol.type = str', 'set type of current column to str')

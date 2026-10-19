@@ -93,3 +93,5 @@ def chooseMany(vd, choices, type=''):
 ChoiceSheet.addCommand('Enter', 'choose-rows', 'makeChoice([cursorRow])')
 ChoiceSheet.addCommand('gEnter', 'choose-rows-selected', 'makeChoice(onlySelectedRows)')
 ChoiceSheet.addCommand('q', 'quit-sheet', 'makeChoice([])', 'return to the prompt without choosing')
+
+vd.addGlobals(ChoiceSheet=ChoiceSheet)

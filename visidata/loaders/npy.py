@@ -137,6 +137,8 @@ def save_npy(vd, p, sheet):
     with p.open_bytes(mode='w') as outf:
         np.save(outf, arr, allow_pickle=bool(sheet.options.npy_allow_pickle))
 
+vd.addGlobals(NpySheet=NpySheet, NpzSheet=NpzSheet)
+
 
 def test_pyobj_dispatch_ndarray(vd):
     '''A 1-D, 2-D or structured numpy array opens as a table; an array with

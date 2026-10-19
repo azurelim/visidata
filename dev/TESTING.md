@@ -106,13 +106,14 @@ All three formats allow `#` line comments.
 **Test output:** `tests/output/testname.ext` — actual output from the latest test run (gitignored, never committed). Compare against golden with `diff tests/golden/name.ext tests/output/name.ext`.
 
 **Conventions:**
-- `-nosave` suffix (e.g., `issue2225-nosave.vdx`) skips golden comparison; runs in a separate batch without `replay_ignore_errors`, so `assert-expr` failures are caught. Use for tests that verify internal state via assertions rather than output comparison. Also required for graph/canvas tests, since the pixel buffer is not populated in batch mode (cursor-based commands are no-ops).
+- `-nosave` suffix (e.g., `issue2225-nosave.vdx`) skips golden comparison and runs in a separate batch without `replay_ignore_errors`.  Use it only for graph/canvas tests, since the pixel buffer is not populated in batch mode (cursor-based commands are no-ops).
 - `-broken` suffix skips the test entirely
 - `-manual` suffix skips the test entirely (for tests not suitable for automation but worth keeping)
 - `-perf` suffix runs via `test-perf.sh` (separate from `test.sh`); reports wall time per test
 - `-flaky` suffix runs the test but treats failures as non-fatal
 - `-311` suffix runs only on Python 3.11+; `-n311` runs only below 3.11
 - Tests should modify data and provide golden output file, rather than using `assert-expr` commands
+- Don't test status or warning messages; check the resulting data
 - Set explicit cursor positions (e.g., `row 6`) rather than relying on defaults, for test hygiene
 - Explicit saving is not necessary, as the test harness will save the top sheet to the proper output file
 - Write scratch files to `$VD_TESTTMP/<testname>.<ext>`, not `tests/output/` (every file there needs a golden).  Tests never delete files themselves.  See `sqlite-commit.vdx`.
@@ -200,12 +201,18 @@ Developer-only validation belongs in pytest, not in runtime mechanisms. Don't ad
 
 ## Bug Fix Testing
 
-Always write tests FIRST, verify they FAIL on the current code, then fix the code and verify the tests pass. Use the appropriate test type:
+When a test is warranted, write it FIRST, verify it FAILS on the current code, then fix the code and verify it passes.  Verify with a tracked test (or interactively), not throwaway `python -c` scripts.  Use the appropriate test type:
 
 - **Unit tests** (pytest) for pure functions like `wraptext()`, `clipstr()`, `iterchunks()` — add to existing test files in `visidata/tests/`
 - **Golden tests** for behavior that requires the full VisiData UI/session — create a `.vdx` test in `tests/`
 
-Default to a `.vdx` test.  Use pytest instead only when an existing test file in `visidata/tests/` already covers the area and the change there is smaller than the equivalent `.vdx` test.
+Default to one golden `.vdx` per feature or fix; often it is the only test.  Add a pytest only when all of these hold:
+
+- It checks a pure function against a table of inputs and outputs (like `test_substitute` in `test_shell.py`).
+- It runs in milliseconds: no sleeps, subprocesses, threads, or wall-clock asserts.
+- It pins down a case a reader wouldn't catch from the code (an edge case, or a past bug).
+
+If the `.vdx` already covers it, skip the pytest.  Writing no test for a few lines of plain mechanics is fine.
 
 For golden tests: create a `.vdx` file, generate golden output, and verify with `dev/test.sh`.
 

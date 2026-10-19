@@ -748,7 +748,7 @@ save selected or all sheets
 .It Sy "\&."
 .Sy append No "combine all rows from all sheets"
 .It Sy "\&."
-.Sy concat No "similar to 'append' but keep first sheet type and columns"
+.Sy concat No "match columns by position, keeping first sheet type, column names and types"
 .It Sy "\&."
 .Sy extend No "copy first selected sheet, keeping all rows and sheet type, and extend with columns from other sheets"
 .It Sy "\&."
@@ -792,6 +792,8 @@ remove option override for this context
 .No open global Sy CommandLog No for all commands executed in the current session
 .It Ic zD
 .No open current sheet's Sy CommandLog No with the parent sheets commands' removed
+.It Ic "set-envvar" Ar name value
+.No set an environment variable and record it for replay; refresh locale for LANG and LC_* variables
 .El
 .Bl -inset -compact
 .It (sheet-specific commands)
@@ -1054,6 +1056,35 @@ For example:
 .Ed
 .Pp
 Functions defined in .visidatarc are available in python expressions (e.g. in derived columns).
+.Pp
+The
+.Em VisiData directory
+holds local plugins (in its
+.Pa plugins/
+subdirectory), saved macros, and other files.
+It defaults to
+.Pa ~/.config/visidata
+on Linux and
+.Pa ~/Library/Preferences/visidata
+on macOS, or
+.Pa $XDG_CONFIG_HOME/visidata
+when
+.Ev XDG_CONFIG_HOME
+is set.
+Set
+.Ev VD_DIR
+before starting
+.Nm vd
+or use
+.Cm --visidata-dir Ns = Ns Ar directory
+to choose another directory.
+The command-line option takes precedence over
+.Ev VD_DIR Ns .
+Input history and the list of saved macros are in the data directory
+.Pf ( Pa ~/.local/share/visidata
+on Linux), and cached downloads are in the cache directory
+.Pf ( Pa ~/.cache/visidata
+on Linux); neither moves with the VisiData directory.
 .
 .Sh SUPPORTED SOURCES
 Core VisiData includes these sources:

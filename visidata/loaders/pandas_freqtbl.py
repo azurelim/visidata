@@ -196,4 +196,4 @@ PandasSheet.addCommand('gF', 'freq-keys', 'vd.push(makePandasFreqTable(sheet, *k
 
 PandasFreqTableSheet.options.numeric_binning = False
 
-vd.addGlobals(makePandasFreqTable=makePandasFreqTable)
+vd.addGlobals(makePandasFreqTable=makePandasFreqTable, PandasFreqTableSheet=PandasFreqTableSheet)

@@ -159,32 +159,25 @@ class VisiData(visidata.Extensible):
             except curses.error:
                 return ''  # curses timeout
 
-        if isinstance(k, str):
-            if ord(k) >= 32 and ord(k) != 127:  # 127 == DEL or ^?
-                return k
-            k = ord(k)
-        keyname = curses.keyname(k).decode('utf-8')
+        keyname = self.keyname(k)
+        if len(keyname) == 1:  # printable
+            return keyname
         if keyname == '^[':  # Esc/Alt+
             if self.pendingKeys:  # more to come
-                return 'Alt+'+self.prettykeys(self._keystroke_name(self.pendingKeys.pop(0)))
+                return 'Alt+'+self.prettykeys(self.keyname(self.pendingKeys.pop(0)))
             else:
                 return 'Esc'
         return self.prettykeys(keyname)
 
-    def _keystroke_name(self, k) -> str:
-        '''Return the curses name of one key from get_wch().
-
-        Printable characters name themselves; everything else goes through
-        curses.keyname() so that prettykeys() is handed the '^M' and 'KEY_UP'
-        forms it knows, rather than a raw character it cannot match.'''
+    def keyname(self, k) -> str:
+        'Return printable character for keypress *k* from get_wch() or getch(), or its curses keyname.'
         if isinstance(k, str):
             if ord(k) >= 32 and ord(k) != 127:  # 127 == DEL or ^?
                 return k
             k = ord(k)
-        try:
-            return curses.keyname(k).decode('utf-8')
-        except (ValueError, OverflowError):  # no curses name for this one
-            return str(k)
+        elif 32 <= k < 127:  #3230
+            return chr(k)
+        return curses.keyname(k).decode('utf-8')
 
     @property
     def screenHeight(self):

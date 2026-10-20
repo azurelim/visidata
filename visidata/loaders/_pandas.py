@@ -299,14 +299,19 @@ class PandasSheet(Sheet):
     def _settableCols(self):
         return [c for c in self.columns if isinstance(c, SettableColumn)]
 
-    def _rekeyStores(self, relabel):
+    def _rekeyStores(self, newlabels):
         '''Move SettableColumn values to follow their rows across a renumbering.
 
         SettableColumn stores values under rowid(), which here is the index
-        label, and every insert or delete renumbers the index. *relabel* maps
-        old label -> new label; values of rows missing from it are dropped.'''
+        label, and every insert or delete renumbers the index. *newlabels*
+        takes a list of old labels and returns their new labels, with -1 for
+        a row that is gone, whose value is dropped.  It is given only the
+        labels that hold a value: mapping every row would make each insert
+        or delete cost a dict as long as the frame.'''
         for c in self._settableCols():
-            c._store = {relabel[k]: v for k, v in c._store.items() if k in relabel}
+            olds = list(c._store)
+            if olds:
+                c._store = {int(new): c._store[old] for old, new in zip(olds, newlabels(olds)) if new >= 0}
 
     def _snapshotStores(self):
         return [(c, dict(c._store)) for c in self._settableCols()]
@@ -458,10 +463,10 @@ class PandasSheet(Sheet):
                               for c, dt in self.df.dtypes.items()
                               if c in newdf.columns}, errors='ignore')
 
-        nold = len(self.df)
         self.df = pd.concat((self.df.iloc[0:index], newdf, self.df.iloc[index:]))
         self.df.index = pd.RangeIndex(self.nRows)
-        self._rekeyStores({i: i if i < index else i + len(newdf) for i in range(nold)})
+        n = len(newdf)
+        self._rekeyStores(lambda olds: [k if k < index else k + n for k in olds])
         self._checkSelectedIndex()
         if undo:
             self.setModified()
@@ -470,7 +475,9 @@ class PandasSheet(Sheet):
     def _deleteRows(self, which):
         pd = vd.importExternal('pandas')
         self.df.drop(which, inplace=True)
-        self._rekeyStores({old: new for new, old in enumerate(self.df.index)})
+        # the surviving rows keep their old labels until the index is reset,
+        # so a label's position among them is its new label
+        self._rekeyStores(self.df.index.get_indexer)
         self.df.index = pd.RangeIndex(self.nRows)
         self._checkSelectedIndex()
 
@@ -500,7 +507,9 @@ class PandasSheet(Sheet):
         pd = vd.importExternal('pandas')
         nRows = self.nRows
         vd.addUndo(self._restoreStores, self._snapshotStores())   # runs after the df is back
-        vd.addUndo(setattr, self, 'df', self.df.copy())
+        # the frame itself, not a copy: the delete below builds a new frame
+        # and leaves this one as it is, so a copy would only double the memory
+        vd.addUndo(setattr, self, 'df', self.df)
 
         keep = ~by
         # carry the selection over the renumbering below; left alone,
@@ -509,7 +518,7 @@ class PandasSheet(Sheet):
         mask = self._selectedMask[keep].reset_index(drop=True)
 
         self.df = self.df[keep]
-        self._rekeyStores({old: new for new, old in enumerate(self.df.index)})
+        self._rekeyStores(self.df.index.get_indexer)
         self.df.index = pd.RangeIndex(self.nRows)
         self._selectedMask = mask
         ndeleted = nRows - self.nRows

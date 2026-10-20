@@ -124,7 +124,7 @@ def _hideFrameMask(sheet, mask):
     stores = {c: {j: c._store[label] for j, label in enumerate(hidden) if label in c._store}
               for c in sheet._settableCols()}
     batch = FrameBatch(np.flatnonzero(mask), df[mask].copy(), stores)
-    sheet._rekeyStores({label: new for new, label in enumerate(df.index[~mask].tolist())})
+    sheet._rekeyStores(df.index[~mask].get_indexer)  # a shown row's place among the shown rows is its new label
     keep = df[~mask].copy()  # copy: later cell edits must not write to a view of the old frame
     keep.index = pd.RangeIndex(len(keep))
     selected = sheet._selectedMask[~mask].reset_index(drop=True)  # hidden rows leave the selection

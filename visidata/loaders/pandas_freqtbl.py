@@ -1,50 +1,42 @@
-from visidata import vd, Sheet, Column, Progress, PivotGroupRow, HistogramColumn
+from visidata import vd, Sheet, Column, Progress, PivotGroupRow, HistogramColumn, FreqTableSheet
 
 from visidata.loaders._pandas import PandasSheet
 from visidata.pivot import PivotSheet
 
 class DataFrameRowSliceAdapter:
-    """Tracks original dataframe and a boolean row mask
+    """The rows of *df* at the integer positions *mask_iloc*, without copying them.
 
-    This is a workaround to (1) save memory (2) keep id(row)
-    consistent when iterating, as id() is used significantly
-    by visidata's selectRow implementation.
+    Each frequency-table bin holds one of these.  Only the positions are
+    kept, so all bins together hold one integer per source row; a boolean
+    mask per bin would hold a full-length array for every bin.
     """
-    def __init__(self, df, mask):
-        pd = vd.importExternal('pandas')
-        np = vd.importExternal('numpy')
-        if not isinstance(df, pd.DataFrame):
-            vd.fail('%s is not a dataframe' % type(df).__name__)
-        if not isinstance(mask, pd.Series):
-            vd.fail('mask %s is not a Series' % type(mask).__name__)
-        if df.shape[0] != mask.shape[0]:
-            vd.fail('dataframe and mask have different shapes (%s vs %s)' % (df.shape[0], mask.shape[0]))
-
+    def __init__(self, df, mask_iloc):
         self.df = df
-        self.mask_bool = mask  # boolean mask
-        self.mask_iloc = np.where(mask.values)[0]  # integer indexes corresponding to mask
-        self.mask_count = mask.sum()
+        self.mask_iloc = mask_iloc  # integer positions of the rows in df
 
     def __len__(self):
-        return self.mask_count
+        return len(self.mask_iloc)
 
     def __getitem__(self, k):
         if isinstance(k, slice):
-            import pandas as pd
-            new_mask = pd.Series(False, index=self.df.index)
-            new_mask.iloc[self.mask_iloc[k]] = True
-            return DataFrameRowSliceAdapter(self.df, new_mask)
+            return DataFrameRowSliceAdapter(self.df, self.mask_iloc[k])
         return self.df.iloc[self.mask_iloc[k]]
 
     def __iter__(self):
         # With the internal selection API used by PandasSheet,
         # this should no longer be needed and can be replaced by
-        # DataFrameAdapter(self.df[self.mask_iloc])
+        # DataFrameAdapter(self.frame)
         return DataFrameRowSliceIter(self.df, self.mask_iloc)
 
+    @property
+    def frame(self):
+        'Return a DataFrame of these rows.'
+        return self.df.iloc[self.mask_iloc]
+
     def __getattr__(self, k):
-        # This is trouble ..
-        return getattr(self.df[self.mask_bool], k)
+        if 'df' not in self.__dict__:  # copy() looks up attributes before __init__ has run
+            raise AttributeError(f"'{self.__class__.__name__}' has no attribute '{k}'")
+        return getattr(self.frame, k)
 
 class DataFrameRowSliceIter:
     def __init__(self, df, mask_iloc, index=0):
@@ -64,6 +56,10 @@ class DataFrameRowSliceIter:
 
 def makePandasFreqTable(sheet, *groupByCols):
     fqcolname = '%s_freq' % '-'.join(col.name for col in groupByCols)
+    if not all(col.expr in sheet.df.columns for col in groupByCols):
+        # a computed column has no data in the DataFrame for pandas to group
+        # on; the row-by-row FreqTableSheet gets its values from the column
+        return FreqTableSheet(sheet.name, fqcolname, groupByCols=groupByCols, source=sheet)
     return PandasFreqTableSheet(sheet.name, fqcolname, groupByCols=groupByCols, source=sheet)
 
 
@@ -89,50 +85,34 @@ class PandasFreqTableSheet(PivotSheet):
 
     def loader(self):
         'Generate frequency table then reverse-sort by length.'
-        import pandas as pd
-
         # Note: visidata's base FrequencyTable bins numeric data in ranges
         # (e.g. as a histogram). We currently don't provide support for this
         # for PandasSheet, although we could implement it with a pd.Grouper
         # that operates similarly to pd.cut.
-        df = self.source.df.copy()
-        value_counts = None
-
-        # Implementation (special case): for one row, this degenerates
-        # to .value_counts(); however this does not order in a stable manner.
-        # if len(self.groupByCols) == 1:
-        #     this_column = df.loc[:, str(self.groupByCols[0].name)]
-        #     value_counts = this_column.value_counts()
-        if len(self.groupByCols) >= 1:
-            # Implementation (1): add a dummy column to aggregate over in a pd.pivot_table.
-            # Is there a way to avoid having to mutate the dataframe? We can delete the
-            # column afterwards but we do incur the overhead of block consolidation.
-            _pivot_count_column = "__vd_pivot_count"
-            if _pivot_count_column not in df.columns:
-                df[_pivot_count_column] = 1
-            # Aggregate count over columns to group, and then apply a stable sort
-            value_counts = df.pivot_table(
-                index=[c.name for c in self.groupByCols],
-                values=_pivot_count_column,
-                aggfunc="count"
-            )[_pivot_count_column].sort_values(ascending=False, kind="mergesort")
-            # TODO: it seems that the ascending=False causes this to do a "reversed stable sort"?
-            # TODO: possibly register something to delete this column as soon as
-            # we exit visidata?
-            # del df["__vd_pivot_count"]
-
-            # Implementation (2) which does not require adding a dummy column:
-            # Compute cross-tabulation to get counts, and sort/remove zero-entries.
-            # Note that this is not space-efficient: the initial cross-tabulation will
-            # have space on the order of product of number of unique elements for each
-            # column, even though its possible the combinations present are sparse
-            # and most combinations have zero count.
-            # this_column = df.loc[:, str(self.groupByCols[0].name)]
-            # value_counts = pd.crosstab(this_column, [df.df[c.name] for c in self.groupByCols[1:]])
-            # value_counts = value_counts.stack(list(range(len(self.groupByCols) - 1)))
-            # value_counts = value_counts.loc[value_counts > 0].sort_values(ascending=False)
-        else:
+        if not self.groupByCols:
             vd.fail("no columns to group on")
+
+        # A shallow copy shares the data, so nothing is duplicated, but it is a
+        # frame of its own: sorting or deleting rows on the source sheet
+        # rearranges the source's frame in place, and the positions held by
+        # the bins must keep pointing at the rows they were counted from.
+        df = self.source.df.copy(deep=False)
+        nrows = len(df)
+
+        # groupby() on a list of one would key the groups by 1-tuples in some
+        # pandas versions and by scalars in others; a bare name is always a scalar
+        keys = [c.expr for c in self.groupByCols]
+        by = keys[0] if len(keys) == 1 else keys
+
+        # .indices maps each group to the positions of its rows, in order of
+        # first appearance.  dropna=False counts missing values as a group, as
+        # FreqTableSheet does; observed=True leaves out categories no row has.
+        groups = df.groupby(by, sort=False, dropna=False, observed=True).indices
+
+        # most frequent first.  sorted() is stable, so groups of equal count
+        # stay in order of first appearance, as on FreqTableSheet.
+        bins = sorted(groups.items(), key=lambda kv: len(kv[1]), reverse=True)
+        del groups
 
         # add default bonus columns
         countCol = Column('count', type=int,
@@ -140,7 +120,7 @@ class PandasFreqTableSheet(PivotSheet):
         bonuscols = [
                     countCol,
                     Column('percent', type=float,
-                           getter=lambda col,row: len(row.sourcerows)*100/df.shape[0]),
+                           getter=lambda col,row: len(row.sourcerows)*100/nrows),
                     ]
 
         histCol = None
@@ -151,20 +131,14 @@ class PandasFreqTableSheet(PivotSheet):
         for c in bonuscols:
             self.addColumn(c)
 
-        for element in Progress(value_counts.index):
-            if len(self.groupByCols) == 1:
+        for element, iloc in Progress(bins):
+            if len(keys) == 1:
                 element = (element,)
-            elif len(element) != len(self.groupByCols):
-                vd.fail('different number of index cols and groupby cols (%s vs %s)' % (len(element), len(self.groupByCols)))
-
-            mask = df[self.groupByCols[0].name] == element[0]
-            for i in range(1, len(self.groupByCols)):
-                mask = mask & (df[self.groupByCols[i].name] == element[i])
 
             grouprow = PivotGroupRow(
                 element,
                 (0, 0),
-                DataFrameRowSliceAdapter(df, mask),
+                DataFrameRowSliceAdapter(df, iloc),
                 {}
             )
             self.addRow(grouprow)
@@ -189,7 +163,9 @@ def expand_source_rows(sheet, row):
     """Support for expanding a row of frequency table to underlying rows"""
     if row.sourcerows is None:
         vd.fail("no source rows")
-    return PandasSheet(sheet.name, vd.valueNames(row.discrete_keys, row.numeric_key), source=row.sourcerows)
+    # a DataFrame, not the bin itself: pandas would build a frame from the bin
+    # row by row, and lose the column names and dtypes on the way
+    return PandasSheet(sheet.name, vd.valueNames(row.discrete_keys, row.numeric_key), source=row.sourcerows.frame)
 
 PandasSheet.addCommand('F', 'freq-col', 'vd.push(makePandasFreqTable(sheet, cursorCol))', 'open Frequency Table grouped on current column, with aggregations of other columns')
 PandasSheet.addCommand('gF', 'freq-keys', 'vd.push(makePandasFreqTable(sheet, *keyCols))', 'open Frequency Table grouped by all key columns on source sheet, with aggregations of other columns')
@@ -197,3 +173,90 @@ PandasSheet.addCommand('gF', 'freq-keys', 'vd.push(makePandasFreqTable(sheet, *k
 PandasFreqTableSheet.options.numeric_binning = False
 
 vd.addGlobals(makePandasFreqTable=makePandasFreqTable, PandasFreqTableSheet=PandasFreqTableSheet)
+
+
+def _freqtbl(vd, df, *colnames):
+    'Return a loaded PandasFreqTableSheet of *df* grouped on *colnames*, and its source sheet.'
+    vs = PandasSheet('t', source=df)
+    vd.sync(vs.reload())
+    ft = makePandasFreqTable(vs, *[vs.column(c) for c in colnames])
+    vd.sync(ft.ensureLoaded())
+    vd.sync()
+    return ft, vs
+
+
+def test_counts(vd):
+    '''Missing values are counted as a group, as on FreqTableSheet, so the
+    counts add up to the number of rows; groups of equal count keep the order
+    in which their values first appear.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return  # pandas is an optional dependency
+
+    df = pd.DataFrame({'k': ['b', 'a', None, 'a', 'b', None, 'c'],
+                       'j': [1, 1, 2, 1, 1, 2, 2]})
+    ft, vs = _freqtbl(vd, df, 'k')
+    got = [(r.discrete_keys[0], len(r.sourcerows)) for r in ft.rows]
+    assert [n for k, n in got] == [2, 2, 2, 1], got
+    assert [k for k, n in got][:2] == ['b', 'a'], got
+    assert pd.isna(got[2][0]), got
+    assert sum(n for k, n in got) == len(df)
+
+    ft, vs = _freqtbl(vd, df, 'k', 'j')
+    assert [r.discrete_keys for r in ft.rows][:2] == [('b', 1), ('a', 1)]
+
+
+def test_bins_share_source(vd):
+    '''Bins point into the source rows instead of copying the frame, and keep
+    pointing at the rows they counted after the source sheet sorts or deletes
+    rows in place.'''
+    try:
+        import pandas as pd
+        import numpy as np
+    except ImportError:
+        return
+
+    df = pd.DataFrame({'k': ['x', 'y', 'x', 'z', 'x'], 'v': [1.0, 2.0, 3.0, 4.0, 5.0]})
+    ft, vs = _freqtbl(vd, df, 'k')
+    top = ft.rows[0]
+    assert top.discrete_keys == ('x',) and len(top.sourcerows) == 3
+    assert np.shares_memory(top.sourcerows.df['v'].to_numpy(), vs.df['v'].to_numpy())
+
+    vs._ordering = [(vs.column('v'), True)]
+    vd.sync(vs.sort())
+    vs._deleteRows(0)
+    assert [r['v'] for r in top.sourcerows] == [1.0, 3.0, 5.0]
+
+
+def test_openRow(vd):
+    'Diving into a bin opens its rows with the source column names and dtypes.'
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    df = pd.DataFrame({'k': ['x', 'y', 'x'], 'n': [1, 2, 3], 'v': [1.5, 2.5, 3.5]})
+    ft, vs = _freqtbl(vd, df, 'k')
+    dive = ft.openRow(ft.rows[0])
+    vd.sync(dive.ensureLoaded())
+    assert [c.name for c in dive.visibleCols] == ['k', 'n', 'v']
+    assert [c.type for c in dive.visibleCols] == [str, int, float]
+    assert list(dive.df['v']) == [1.5, 3.5]
+
+
+def test_computed_column(vd):
+    'Grouping on a column computed by VisiData, which pandas cannot see, counts row by row instead.'
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    from visidata import ExprColumn
+    vs = PandasSheet('t', source=pd.DataFrame({'v': [1, 2, 3]}))
+    vd.sync(vs.reload())
+    vs.addColumn(ExprColumn('big', 'v > 1'))
+    ft = makePandasFreqTable(vs, vs.column('big'))
+    vd.sync(ft.ensureLoaded())
+    vd.sync()
+    assert [(r.discrete_keys, len(r.sourcerows)) for r in ft.rows] == [([True], 2), ([False], 1)]

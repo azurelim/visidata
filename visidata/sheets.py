@@ -1268,6 +1268,10 @@ def quitAndReleaseMemory(vs):
             r.undofuncs = []
         vd.remove(vs)
         vd.allSheets.remove(vs)
+        if not isinstance(vs.source, visidata.Path):
+            # a source in memory, like the DataFrame of a PandasSheet, is the
+            # data itself; anything still holding the sheet would keep it too
+            vs.source = None
 
 
 @Sheet.api

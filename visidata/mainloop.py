@@ -366,6 +366,10 @@ def run(vd, *sheetlist):
     finally:
         if scr:
             curses.endwin()
+        # mainloop() marks its thread with the active sheet; a program that
+        # runs VisiData in-process keeps that thread, which would keep the
+        # last sheet, and all its rows, alive after run() has returned
+        threading.current_thread().sheet = None
 
     vd.cancelThread(*[t for t in vd.unfinishedThreads if not t.name.startswith('save_')])
 

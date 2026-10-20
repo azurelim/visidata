@@ -39,6 +39,11 @@ class SettingsMgr(collections.OrderedDict):
         else:
             return None
 
+        if isinstance(obj, BaseSheet):
+            # settings are keyed by the sheet's name, so nothing needs the
+            # sheet back; recording it would keep every sheet ever looked up
+            # alive, and its rows with it, after it is quit
+            return v
         if not isinstance(obj, str) or v not in self.allobjs:
             self.allobjs[v] = obj
         return v
@@ -64,6 +69,10 @@ class SettingsMgr(collections.OrderedDict):
         return self.set(k, v, 'default')
 
     @functools.lru_cache()
+    def _classMappings(self, cls):
+        'Return the names of *cls* and its bases, most specific first, then "global" and "default".'
+        return tuple(self.objname(c) for c in inspect.getmro(cls)) + ('global', 'default')
+
     def _mappings(self, obj):
         '''Return list of contexts in order to resolve settings. ordering is, from lowest to highest precedence:
 
@@ -76,19 +85,27 @@ class SettingsMgr(collections.OrderedDict):
         4. objname(obj): the specific sheet instance
             a. can override at runtime, replace value for sheet instance
         '''
-        mappings = []
+        # only the class part is cached: a cache keyed by obj would hold on
+        # to up to 128 sheets, and their rows, long after they are quit
         if obj:
-            mappings += [obj]
-            mappings += [self.objname(cls) for cls in inspect.getmro(type(obj))]
-
-        mappings += ['global', 'default']
-        return mappings
+            return (obj, *self._classMappings(type(obj)))
+        return ('global', 'default')
 
     def _get(self, key, obj=None):
         d = self.get(key, None)
         if d:
-            for m in self._mappings(obj or vd.activeSheet):
-                v = d.get(self.objname(m))
+            # the same order as _mappings(), but the class part is already
+            # names, so only obj itself needs objname()
+            obj = obj or vd.activeSheet
+            if obj:
+                v = d.get(self.objname(obj))
+                if v is not None:
+                    return v
+                names = self._classMappings(type(obj))
+            else:
+                names = ('global', 'default')
+            for name in names:
+                v = d.get(name)
                 if v is not None:
                     return v
 
@@ -167,10 +184,15 @@ class OptionsObject:
 
     def _get(self, k, obj=None):
         'Return Option object for k in context of obj. Cache result until any set().'
-        opt = self._cache.get((k, obj or vd.activeSheet), None)
+        ctx = obj or vd.activeSheet
+        # settings resolve by a sheet's class and name alone, so those are the
+        # key: keyed by the sheet itself, the cache kept every sheet it had
+        # seen alive, and their rows with them, until the next set()
+        key = (k, type(ctx), ctx._name) if isinstance(ctx, BaseSheet) else (k, ctx)
+        opt = self._cache.get(key, None)
         if opt is None:
             opt = self._opts._get(k, obj)
-            self._cache[(k, obj or vd.activeSheet)] = opt
+            self._cache[key] = opt
         return opt
 
     def _set(self, k, v, obj=None, helpstr='', module=None):

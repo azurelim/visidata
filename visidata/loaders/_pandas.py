@@ -71,6 +71,12 @@ class DataFrameAdapter:
             return DataFrameAdapter(self.df.iloc[k])
         return self.df.iloc[k]
 
+    def clear(self):
+        '''Let go of the frame, as list.clear() lets go of the rows; Q
+        (quit-sheet-free) calls this to free the memory.  Without it the call
+        reached DataFrame, which has no clear(), and Q failed.'''
+        self.__dict__.pop('df', None)
+
     def __getattr__(self, k):
         if 'df' not in self.__dict__:
             raise AttributeError(f"'{self.__class__.__name__}' has no attribute '{k}'")

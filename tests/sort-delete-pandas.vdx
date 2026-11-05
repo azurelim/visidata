@@ -1,0 +1,6 @@
+# after a sort, delete-row on a PandasSheet deletes the row under the cursor, not the one that was there before the sort
+option global filetype pandas
+open-file tests/sort-levels.tsv
+col tertiary
+sort-desc
+delete-row

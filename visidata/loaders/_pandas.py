@@ -1,4 +1,5 @@
 import sys
+from copy import copy
 from functools import partial
 
 from visidata import VisiData, vd, Sheet, date, datedelta, boolean, anytype, Path, options, Column, SettableColumn, asyncthread, Progress, undoAttrCopyFunc, run
@@ -279,15 +280,47 @@ class PandasSheet(Sheet):
         if df.index.nunique() != df.shape[0]:
             vd.warning("non-unique index; row selection may not work correctly")
 
+    def orderBy(self, *cols, **kwargs):
+        '''Sort as Sheet.orderBy does, and on undo also put back the selection and SettableColumn values.
+        Sheet.orderBy already undoes the row order: sort() builds a new frame, so its copy of rows keeps the old one.'''
+        self._checkSelectedIndex()
+        oldmask, oldstores = copy(self._selectedMask), self._snapshotStores()
+        def _undo():
+            self._selectedMask = oldmask
+            self._restoreStores(oldstores)
+        vd.addUndo(_undo)
+        return super().orderBy(*cols, **kwargs)
+
     @asyncthread
     def sort(self):
-        '''Sort rows according to the current self._ordering.'''
+        '''Sort rows according to the current self._ordering.
+
+        The index is numbered again from 0, because delete and insert take a
+        row's label to be its position; the selection and SettableColumn
+        values move with their rows.  A stable sort keeps tied rows in their
+        current order, as Sheet.sort does.'''
+        pd = vd.importExternal('pandas')
+        np = vd.importExternal('numpy')
         by_cols = []
         ascending = []
         for col, reverse in self._ordering:  # first is the primary key, as pandas reads `by`
             by_cols.append(col.expr)
             ascending.append(not reverse)
-        self.rows.sort_values(by=by_cols, ascending=ascending, inplace=True)
+        if not by_cols:
+            return
+
+        self._checkSelectedIndex()
+        olddf = self.df
+        df = olddf.sort_values(by=by_cols, ascending=ascending, kind='stable')
+        positions = olddf.index.get_indexer(df.index)   # new position -> old position
+        newpos = np.empty(len(df), dtype=int)
+        newpos[positions] = np.arange(len(df))          # old position -> new position
+        self._rekeyStores(lambda olds: newpos[olddf.index.get_indexer(olds)])
+
+        df.index = pd.RangeIndex(len(df))
+        mask = pd.Series(self._selectedMask.to_numpy()[positions], index=df.index)
+        self.df = df
+        self._selectedMask = mask
 
     def _checkSelectedIndex(self):
         pd = vd.importExternal('pandas')

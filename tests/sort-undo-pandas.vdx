@@ -1,0 +1,7 @@
+# undo-last after a sort puts a PandasSheet back in its old order
+option global filetype pandas
+option global undo True
+open-file tests/sort-levels.tsv
+col tertiary
+sort-desc
+undo-last

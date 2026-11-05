@@ -1,0 +1,8 @@
+# sorting a PandasSheet keeps the selection on the same rows, like on a list sheet
+option global filetype pandas
+open-file tests/sort-levels.tsv
+col tertiary
+select-equal-cell
+col secondary
+sort-desc
+dup-selected

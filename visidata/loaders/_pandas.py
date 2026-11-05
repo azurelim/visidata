@@ -506,23 +506,33 @@ class PandasSheet(Sheet):
                               for c, dt in self.df.dtypes.items()
                               if c in newdf.columns}, errors='ignore')
 
+        n = len(newdf)
+        self._checkSelectedIndex()
+        oldmask = self._selectedMask
+        # new rows come in unselected; the rest keep their selection across
+        # the renumbering, which _checkSelectedIndex would read as a new frame
+        mask = pd.concat((oldmask.iloc[:index], pd.Series(False, index=range(n)), oldmask.iloc[index:]),
+                         ignore_index=True)
+
         self.df = pd.concat((self.df.iloc[0:index], newdf, self.df.iloc[index:]))
         self.df.index = pd.RangeIndex(self.nRows)
-        n = len(newdf)
         self._rekeyStores(lambda olds: [k if k < index else k + n for k in olds])
-        self._checkSelectedIndex()
+        self._selectedMask = mask
         if undo:
             self.setModified()
             vd.addUndo(self._deleteRows, range(index, index + len(rows)))
 
     def _deleteRows(self, which):
         pd = vd.importExternal('pandas')
+        self._checkSelectedIndex()
+        # the surviving rows keep their selection, as in deleteBy
+        mask = self._selectedMask.drop(which).reset_index(drop=True)
         self.df.drop(which, inplace=True)
         # the surviving rows keep their old labels until the index is reset,
         # so a label's position among them is its new label
         self._rekeyStores(self.df.index.get_indexer)
         self.df.index = pd.RangeIndex(self.nRows)
-        self._checkSelectedIndex()
+        self._selectedMask = mask
 
     def addRow(self, row, index=None):
         self.addRows([row], index)
@@ -534,6 +544,8 @@ class PandasSheet(Sheet):
         # registered first so it runs last on undo, after addRows has moved the
         # values back, and puts back what the deleted row held
         vd.addUndo(self._restoreStores, self._snapshotStores())
+        self._checkSelectedIndex()
+        vd.addUndo(setattr, self, '_selectedMask', copy(self._selectedMask))
 
         # Use to_dict() here to work around an edge case when applying undos.
         # As an action is undone, its entry gets removed from the cmdlog sheet.
@@ -922,6 +934,41 @@ def test_deleteBy_keeps_selection(vd):
 
     assert vs.nSelectedRows == 2, 'deleting an unrelated row cleared the selection'
     assert [r.a for r in vs.selectedRows] == [3, 4]
+
+
+def test_delete_and_insert_keep_selection(vd):
+    '''delete_row and addRows must not unselect the rows that survive them.
+
+    Both renumber the index as deleteBy does, and _checkSelectedIndex then
+    dropped the whole selection.  Undoing the delete brings back the row's
+    own selection too.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    vs = PandasSheet('t', source=pd.DataFrame({'v': list('pqrs')}))
+    vd.sync(vs.reload())
+    vs.selectRow(vs.rows[0])
+    vs.selectRow(vs.rows[2])
+
+    vs.delete_row(1)                 # q, not selected
+    assert [r.v for r in vs.selectedRows] == ['p', 'r'], 'delete_row cleared the selection'
+
+    vs.addRows([{'v': 'x'}], index=1, undo=False)
+    assert list(vs.df.v) == list('pxrs')
+    assert [r.v for r in vs.selectedRows] == ['p', 'r'], 'addRows cleared the selection'
+
+    from unittest.mock import patch
+    vs._deleteRows(1)                # back to prs
+    with patch.object(vd, 'addUndo') as m:
+        vs.delete_row(1)             # r, selected
+    assert [r.v for r in vs.selectedRows] == ['p']
+    for call in reversed(m.call_args_list):               # how vd.undo() replays them
+        func, *args = call[0]
+        func(*args, **call[1])
+    assert list(vs.df.v) == list('prs')
+    assert [r.v for r in vs.selectedRows] == ['p', 'r'], 'undo did not bring back the selection'
 
 
 def test_reload_keeps_the_index(vd):

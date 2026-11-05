@@ -284,7 +284,7 @@ class PandasSheet(Sheet):
         '''Sort rows according to the current self._ordering.'''
         by_cols = []
         ascending = []
-        for col, reverse in self._ordering[::-1]:
+        for col, reverse in self._ordering:  # first is the primary key, as pandas reads `by`
             by_cols.append(col.expr)
             ascending.append(not reverse)
         self.rows.sort_values(by=by_cols, ascending=ascending, inplace=True)

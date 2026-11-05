@@ -1,0 +1,9 @@
+# a multi-column sort on a PandasSheet keeps the first sort column as the primary key, like sort-levels.vd
+option global filetype pandas
+open-file tests/sort-levels.tsv
+col primary
+sort-asc
+col secondary
+sort-asc-add
+col tertiary
+sort-desc-add

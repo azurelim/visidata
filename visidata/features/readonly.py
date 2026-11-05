@@ -5,6 +5,8 @@ Other metasheets (Options, Sheets, ...) stay editable, so the lock can be lifted
 (sheet options; the CLI flag also sets it per-sheet, so the global Options Sheet is not enough).
 Hiding columns, sliding rows, sorting, and saving are not affected; add --no-overwrite to also protect files.'''
 
+import functools
+
 from visidata import vd, VisiData, Sheet, Column, ColumnsSheet
 from visidata.loaders._pandas import PandasSheet
 
@@ -63,12 +65,39 @@ def addUndoSetValues(vd, cols, rows):
             checkColumnsEditsAllowed(col, rows)
 
 
-# every edit path ends here
-@Column.before
-def setValue(col, row, val, setModified=True):
-    if col.sheet:
-        col.sheet.checkEditsAllowed()
-        checkColumnsEditsAllowed(col, [row])
+# every edit path ends in a setValue: Column's, or a subclass's own that may
+# never call it (ExpandedColumn writes into the nested value), so each one is guarded
+def guardSetValue(cls):
+    'Make *cls*.setValue, if *cls* defines one, fail on a readonly sheet before it changes anything.'
+    orig = cls.__dict__.get('setValue')
+    if orig is None or getattr(orig, '_readonly_guard', False):
+        return
+
+    @functools.wraps(orig)
+    def setValue(col, row, *args, **kwargs):
+        if col.sheet:
+            col.sheet.checkEditsAllowed()
+            checkColumnsEditsAllowed(col, [row])
+        return orig(col, row, *args, **kwargs)
+
+    setValue._readonly_guard = True
+    cls.setValue = setValue
+
+
+def guardSubclasses(cls):
+    guardSetValue(cls)
+    for sub in cls.__subclasses__():
+        guardSubclasses(sub)
+
+
+guardSubclasses(Column)  # the classes defined so far, and through __init_subclass__ those defined later
+
+def _init_subclass(cls, **kwargs):
+    super(Column, cls).__init_subclass__(**kwargs)
+    guardSetValue(cls)
+
+# set directly: Column.class_api would wraps() the builtin object.__init_subclass__, which refuses it
+Column.__init_subclass__ = classmethod(_init_subclass)
 
 
 # adding and deleting rows (a, ga, p, P, d, gd, x, gx); loaders use addRow, so loading is unaffected
@@ -134,3 +163,34 @@ def delete_row(sheet, *args, **kwargs):
 @ColumnsSheet.before
 def join_cols(sheet):
     sheet.checkSourceEditsAllowed()
+
+
+def test_readonly_covers_columns_that_override_setValue(vd):
+    '''A Column subclass with its own setValue must not slip past the lock.
+
+    The lock wrapped Column.setValue only; ExpandedColumn (expand-col) writes
+    into the nested value itself, so `f` (setcol-fill) on an expanded column
+    changed the data of a readonly sheet.'''
+    from visidata import Sheet, ItemColumn, WritableColumn
+    from visidata.features.expand_cols import ExpandedColumn
+
+    vs = Sheet('t', rows=[{'d': {'x': 'a'}}, {'d': {'x': None}}], columns=[ItemColumn('d')])
+    vs.precious = True
+    vs.options.readonly = True
+    expanded = ExpandedColumn('d.x', origCol=vs.column('d'), expr='x')
+    vs.addColumn(expanded)
+
+    class LaterColumn(WritableColumn):   # defined after this feature was loaded
+        def setValue(self, row, val, setModified=True):
+            row['d'] = val
+    later = LaterColumn('later')
+    vs.addColumn(later)
+
+    for col in (expanded, later):
+        try:
+            col.setValue(vs.rows[1], 'changed')
+        except Exception as e:
+            assert 'readonly' in str(e), e
+        else:
+            assert False, f'{type(col).__name__}.setValue changed a readonly sheet'
+    assert vs.rows[1] == {'d': {'x': None}}

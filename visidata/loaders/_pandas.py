@@ -169,6 +169,10 @@ class PandasSheet(Sheet):
         # type and turn a missing value into an error instead of a null
         if v is _NA or v is _NAT:
             return None
+        # text columns hold a gap as NaN (pandas 3 `str`, and object columns
+        # from read_csv); only in a float column is NaN a value of its own
+        if v.__class__ is float and v != v and col.sheet.df[col.expr].dtype.kind != 'f':
+            return None
         return v
 
     def setValue(self, col, row, val):
@@ -800,7 +804,12 @@ def test_missing_values_are_null(vd):
         'd': pd.Series(pd.to_datetime(['2020-01-01', None])),
         't': pd.to_timedelta([1, None], unit='D'),
         's': pd.Series(['a', None], dtype='string'),
+        'o': pd.Series(['a', float('nan')], dtype=object),   # read_csv text column on pandas 2
     })
+    try:  # the default `str` dtype of pandas 3, which holds a gap as NaN
+        df['s3'] = pd.Series(['a', None], dtype=pd.StringDtype(na_value=float('nan')))
+    except TypeError:   # pandas without na_value
+        pass
     vs = PandasSheet('t', source=df)
     vd.sync(vs.reload())
 

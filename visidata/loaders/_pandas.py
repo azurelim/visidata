@@ -537,6 +537,40 @@ class PandasSheet(Sheet):
         '''Delete all selected rows.'''
         self.deleteBy(self._selectedMask)
 
+    def slide_row(self, rowidx, newidx):
+        '''Move the row at *rowidx* to *newidx* (clamped to the sheet, as moveListItem does) and return its new index.
+        The row takes its selection and SettableColumn values along.'''
+        pd = vd.importExternal('pandas')
+        np = vd.importExternal('numpy')
+        last = self.nRows - 1
+        rowidx = min(max(rowidx, 0), last)
+        newidx = min(max(newidx, 0), last)
+        if rowidx == newidx:
+            return newidx
+
+        self._checkSelectedIndex()
+        # the frame is replaced below, not modified, so keeping it costs nothing
+        olddf, oldmask, oldstores = self.df, self._selectedMask, self._snapshotStores()
+        def _undo():
+            self.df = olddf
+            self._selectedMask = oldmask
+            self._restoreStores(oldstores)
+        vd.addUndo(_undo)
+
+        order = list(range(self.nRows))
+        order.insert(newidx, order.pop(rowidx))
+        newpos = np.empty(len(order), dtype=int)
+        newpos[order] = np.arange(len(order))   # old label -> new label
+        self._rekeyStores(lambda olds: newpos[olds])
+
+        df = self.df.iloc[order]
+        df.index = pd.RangeIndex(len(df))
+        mask = self._selectedMask.iloc[order].reset_index(drop=True)
+        self.df = df
+        self._selectedMask = mask
+        self.setModified()
+        return newidx
+
 
 @VisiData.global_api
 def view_pandas(vd, df):
@@ -1026,3 +1060,38 @@ def test_settable_column_survives_undo_of_delete(vd):
             func, *args = call[0]
             func(*args, **call[1])
         assert _settable_by_a(vs, col) == before
+
+
+def test_slide_row_carries_row_state(vd):
+    '''Shift+J/K must move the row with its selection and SettableColumn values, and undo must put it back.
+
+    slide_row assumed sheet.rows is a list, and on a PandasSheet it raised KeyError.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+    from visidata import SettableColumn
+
+    vs = PandasSheet('t', source=pd.DataFrame({'a': [1, 2, 3, 4]}))
+    vd.sync(vs.reload())
+    note = SettableColumn('note')
+    vs.addColumn(note)
+    note.setValue(vs.rows[0], 'first')
+    vs.selectRow(vs.rows[0])
+
+    assert vs.slide_row(0, 2) == 2
+    assert list(vs.df['a']) == [2, 3, 1, 4]
+    assert [r.a for r in vs.selectedRows] == [1]
+    assert note.getValue(vs.rows[2]) == 'first'
+    assert note.getValue(vs.rows[0]) is None
+
+    from unittest.mock import patch
+    with patch.object(vd, 'addUndo') as addUndo:
+        vs.slide_row(2, 99)   # past the end goes to the bottom, as on a list
+    assert list(vs.df['a']) == [2, 3, 4, 1]
+
+    undo, = [c.args[0] for c in addUndo.call_args_list]
+    undo()
+    assert list(vs.df['a']) == [2, 3, 1, 4]
+    assert [r.a for r in vs.selectedRows] == [1]
+    assert note.getValue(vs.rows[2]) == 'first'

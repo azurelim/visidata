@@ -1,0 +1,7 @@
+# slide-down/slide-up (Shift+J/K) move rows on a PandasSheet as they do on a list sheet
+option global filetype pandas
+open-file tests/sort-levels.tsv
+slide-down
+slide-down
+slide-up
+slide-bottom

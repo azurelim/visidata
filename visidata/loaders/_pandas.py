@@ -514,9 +514,19 @@ class PandasSheet(Sheet):
         return dt
 
     def addRows(self, rows, index=None, undo=True):
+        '''Add *rows* after the row at *index*, or at the end if *index* is None, as Sheet.addRows does.
+
+        This inserted them at *index*, in front of that row: `a` put the blank
+        row above the cursor and `p` pasted above it, where on any other sheet
+        they go below.'''
+        return self._insertRows(rows, None if index is None else index + 1, undo=undo)
+
+    def _insertRows(self, rows, index=None, undo=True):
+        'Insert *rows* so that the first of them is at position *index*; at the end if *index* is None.'
         pd = vd.importExternal('pandas')
         if index is None:  # append; also makes the undo range below well-defined
             index = len(self.df)
+        index = min(max(index, 0), len(self.df))
         newdf = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(rows)
 
         if len(newdf) and newdf.columns.empty:
@@ -601,13 +611,15 @@ class PandasSheet(Sheet):
         return vs
 
     def addRow(self, row, index=None):
-        self.addRows([row], index)
-        vd.addUndo(self._deleteRows, index or self.nRows - 1)
+        'Insert *row* at *index*, or at the end if *index* is None, as Sheet.addRow does.'
+        # _insertRows registers the undo; this added a second one, which also
+        # took index 0 for "the last row"
+        self._insertRows([row], index)
 
     def delete_row(self, rowidx):
         vd.importExternal('pandas')
         oldrow = self.df.iloc[rowidx:rowidx+1]
-        # registered first so it runs last on undo, after addRows has moved the
+        # registered first so it runs last on undo, after _insertRows has moved the
         # values back, and puts back what the deleted row held
         vd.addUndo(self._restoreStores, self._snapshotStores())
         self._checkSelectedIndex()
@@ -618,7 +630,7 @@ class PandasSheet(Sheet):
         # If we use `oldrow` directly, we get errors comparing DataFrame objects
         # when there are multiple deletion commands for the same row index.
         # There may be a better way to handle that case.
-        vd.addUndo(self.addRows, oldrow.to_dict(), rowidx, undo=False)
+        vd.addUndo(self._insertRows, oldrow.to_dict(), rowidx, undo=False)
         self._deleteRows(rowidx)
         vd.setClipboardRows([oldrow])
         self.setModified()
@@ -1022,12 +1034,12 @@ def test_delete_and_insert_keep_selection(vd):
     vs.delete_row(1)                 # q, not selected
     assert [r.v for r in vs.selectedRows] == ['p', 'r'], 'delete_row cleared the selection'
 
-    vs.addRows([{'v': 'x'}], index=1, undo=False)
-    assert list(vs.df.v) == list('pxrs')
+    vs.addRows([{'v': 'x'}], index=1, undo=False)   # after r
+    assert list(vs.df.v) == list('prxs')
     assert [r.v for r in vs.selectedRows] == ['p', 'r'], 'addRows cleared the selection'
 
     from unittest.mock import patch
-    vs._deleteRows(1)                # back to prs
+    vs._deleteRows(2)                # back to prs
     with patch.object(vd, 'addUndo') as m:
         vs.delete_row(1)             # r, selected
     assert [r.v for r in vs.selectedRows] == ['p']
@@ -1081,6 +1093,7 @@ def test_add_row_command_keeps_types(vd):
     vd.sync(vs.reload())
 
     vs.addRows([vs.newRow()], index=vs.cursorRowIndex)   # exactly what `a` runs
+    vs.cursorDown(1)                                     # and then this
 
     assert vs.df.dtypes.astype(str).to_dict() == {
         'i': 'Int64', 'b': 'boolean', 'f': 'float64',
@@ -1180,13 +1193,13 @@ def test_settable_column_follows_inserted_row(vd):
         return
 
     vs, col = _settable_sheet(vd)
-    vs.addRows(vs.newRows(2), 0)                  # in front of everything
+    vs.addRows(vs.newRows(2), -1)                 # in front of everything
     assert [vs.rows[i]['a'] for i in (7, 11)] == [5, 9]
     assert [col.getValue(vs.rows[i]) for i in (7, 11)] == [1, 5]
     assert col.getValue(vs.rows[0]) is None and col.getValue(vs.rows[1]) is None
 
     vs, col = _settable_sheet(vd)
-    vs.addRows(vs.newRows(1), 7)                  # in the middle of the filled rows
+    vs.addRows(vs.newRows(1), 6)                  # in the middle of the filled rows
     assert [col.getValue(vs.rows[i]) for i in range(5, 11)] == [1, 2, None, 3, 4, 5]
 
 
@@ -1312,9 +1325,8 @@ def test_paste_rows(vd):
     vd.sync(vs.reload())
     vs.copyRows([vs.rows[2]])
     vd.sync(vs.paste_after(0))
-    # at the position PandasSheet.addRows inserts, as for the `a` command
-    assert list(vs.df.v) == list('rpqr'), list(vs.df.v)
-    assert list(vs.df.n) == [3, 1, 2, 3]
+    assert list(vs.df.v) == list('prqr'), list(vs.df.v)
+    assert list(vs.df.n) == [1, 3, 2, 3]
     # added rows widen int to its nullable counterpart, as `a` does; not to float or object
     assert vs.df.n.dtype.kind == 'i', vs.df.n.dtype
 
@@ -1352,3 +1364,47 @@ def test_expand_col(vd):
     assert rows[0].d['x'] == 2, 'the cursor row comes first'
     vs.expandCols([vs.column('d')])
     assert {'d.x', 'd.y'} <= {c.name for c in vs.columns}
+
+
+def test_rows_go_below_the_cursor(vd):
+    '''`a` and `p` add below the cursor row and `P` above it, as on any other
+    sheet; PandasSheet.addRows put them all above, one row too early.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    def sheet():
+        vs = PandasSheet('t', source=pd.DataFrame({'v': list('pqr')}))
+        vd.sync(vs.reload())
+        vs.cursorRowIndex = 1                    # on q
+        return vs
+
+    vs = sheet()
+    vs.addRows([vs.newRow()], index=vs.cursorRowIndex)          # a
+    assert [None if v != v else v for v in vs.df.v] == ['p', 'q', None, 'r']
+
+    vs = sheet()
+    vs.copyRows([vs.rows[0]])
+    vd.sync(vs.paste_after(vs.cursorRowIndex))                  # p
+    assert list(vs.df.v) == list('pqpr')
+
+    vs = sheet()
+    vs.copyRows([vs.rows[0]])
+    vd.sync(vs.paste_after(vs.cursorRowIndex-1))                # P
+    assert list(vs.df.v) == list('ppqr')
+
+    vs = sheet()
+    vs.addRow({'v': 'x'}, index=0)                             # addRow inserts at, as Sheet.addRow does
+    assert list(vs.df.v) == list('xpqr')
+
+    from unittest.mock import patch
+    vs = sheet()
+    with patch.object(vd, 'addUndo') as m:
+        vs.addRow({'v': 'x'}, index=0)
+    deletes = [c for c in m.call_args_list if getattr(c[0][0], '__name__', '') == '_deleteRows']
+    assert len(deletes) == 1, 'addRow registered its undo twice'
+    for call in reversed(m.call_args_list):               # how vd.undo() replays them
+        func, *args = call[0]
+        func(*args, **call[1])
+    assert list(vs.df.v) == list('pqr')

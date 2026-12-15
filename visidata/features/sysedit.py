@@ -19,7 +19,12 @@ def syseditCell(sheet, col, row):
     if readonly:  # editors without view-only flags can still change the temp file
         vd.warning('sheet is readonly; edits discarded')
         return
-    return col.setValues([row], e)
+    try:
+        v = col.type(e)  # convert like edit-cell does; pandas 3 refuses a str in an int64 column
+    except Exception as ex:
+        vd.fail(f'cannot convert `{e}` to {getattr(col.type, "__name__", col.type)}: {ex}')
+    else:
+        return col.setValues([row], v)
 
 
 @Sheet.api

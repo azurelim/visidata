@@ -80,3 +80,36 @@ class TestSyseditCell:
 
     def test_vim_no_flags_when_writable(self, tmp_path, monkeypatch):
         assert self._vim_args(tmp_path, monkeypatch, readonly=False) == []
+
+
+# Ctrl+O on a typed column converts the editor's text through the column type,
+# like edit-cell does.  pandas 3 refuses to write a str into an int64 column
+# (`TypeError: Invalid value '77' for dtype 'int64'`); pandas 2 silently upcast it.
+class TestSyseditCellTyped:
+    def _edit(self, tmp_path, monkeypatch, vs, col, text):
+        monkeypatch.setenv('EDITOR', TestLaunchEditor._editor(None, tmp_path, f'printf {text} > "$1"'))
+        vd.sync(vs.syseditCell(col, vs.rows[0]))
+        vd.sync()
+
+    def test_int_column(self, tmp_path, monkeypatch):
+        from visidata import Sheet, ItemColumn
+        vs = Sheet('t', columns=[ItemColumn('a', 0, type=int)], rows=[[1]])
+        self._edit(tmp_path, monkeypatch, vs, vs.columns[0], '77')
+        assert vs.rows[0][0] == 77
+
+    def test_bad_value_fails_and_keeps_cell(self, tmp_path, monkeypatch):
+        from visidata import Sheet, ItemColumn
+        vs = Sheet('t', columns=[ItemColumn('a', 0, type=int)], rows=[[1]])
+        with pytest.raises(Exception, match='int'):
+            self._edit(tmp_path, monkeypatch, vs, vs.columns[0], 'abc')
+        assert vs.rows[0][0] == 1
+
+    def test_pandas_int64(self, tmp_path, monkeypatch):
+        pd = pytest.importorskip('pandas')
+        from visidata import PandasSheet
+        vs = PandasSheet('df', source=pd.DataFrame({'kol': [1, 2]}))
+        vd.sync(vs.ensureLoaded())
+        col = vs.colsByName['kol']
+        self._edit(tmp_path, monkeypatch, vs, col, '77')
+        assert vs.df['kol'].dtype == 'int64'
+        assert vs.df['kol'].iloc[0] == 77

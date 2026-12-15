@@ -1,4 +1,7 @@
 import sys
+import datetime
+import random
+from collections.abc import Sequence
 from copy import copy
 from functools import partial
 
@@ -82,6 +85,10 @@ class DataFrameAdapter:
         if 'df' not in self.__dict__:
             raise AttributeError(f"'{self.__class__.__name__}' has no attribute '{k}'")
         return getattr(self.df, k)
+
+# random.sample (select-random, the sampling in expand-col) takes only a Sequence;
+# DataFrameAdapter already has positional __len__ and __getitem__
+Sequence.register(DataFrameAdapter)
 
 # pandas' missing-value sentinels, bound once pandas is imported; getValue runs
 # per cell, so this avoids reaching for the module on every lookup
@@ -183,14 +190,32 @@ class PandasSheet(Sheet):
 
         https://pandas.pydata.org/pandas-docs/stable/user_guide/indexing.html#why-does-assignment-fail-when-using-chained-indexing
         '''
+        if isinstance(row, dict):
+            # a row from newRow(), filled in by paste before addRows takes it
+            row[col.expr] = val
+            return
+
         df = col.sheet.df
+        dtype = df[col.expr].dtype
+
+        tz = getattr(dtype, 'tz', None)
+        if tz is not None and isinstance(val, datetime.datetime):
+            # the date type hands back a naive datetime; pandas 3 refuses it
+            # in a tz-aware column and pandas 2 made the column object, so
+            # every cell lost its zone.  Naive is wall time in the column's zone.
+            pd = vd.importExternal('pandas')
+            try:
+                ts = pd.Timestamp(val)
+                val = ts.tz_localize(tz) if ts.tzinfo is None else ts.tz_convert(tz)
+            except Exception:   # e.g. a wall time a DST change skips: let the fallback below have it
+                pass
 
         if val is None:
             # int and bool cannot hold a gap, and pandas settles on float64 and
             # NaN for them -- the column stops being integers at all. Widening
             # to the nullable counterpart first keeps the width and the type.
-            blank = self.blank_dtype(df[col.expr].dtype)
-            if blank is not df[col.expr].dtype:
+            blank = self.blank_dtype(dtype)
+            if blank is not dtype:
                 df[col.expr] = df[col.expr].astype(blank)
 
         try:
@@ -534,6 +559,47 @@ class PandasSheet(Sheet):
         self.df.index = pd.RangeIndex(self.nRows)
         self._selectedMask = mask
 
+    def newRow(self):
+        '''Return a blank row for addRows: a dict of column name to value.
+
+        paste fills one in with setValue before adding it, and a row that is
+        not yet in the frame has no label to look up.  An empty dict is the
+        blank row the `a` command adds.'''
+        return {}
+
+    def getSampleRows(self):
+        'Return sample rows for expand-col, the cursor row first, as Sheet.getSampleRows does.'
+        n = self.options.default_sample_size
+        others = range(self.nRows - 1)       # every position but the cursor's
+        if n != 0 and n < self.nRows:
+            vd.aside(f'sampling {n} rows')
+            others = random.sample(others, n)
+        i = self.cursorRowIndex
+        return [self.cursorRow] + [self.df.iloc[p if p < i else p + 1] for p in others]
+
+    def dedupe_rows(self, suffix='_deduped'):
+        '''Push a sheet of only the non-duplicate rows, as Sheet.dedupe_rows does.
+
+        That one adds the kept rows one by one to a copy whose rows are a
+        list, which a PandasSheet cannot hold; here they are taken from the
+        frame by position instead.'''
+        from visidata.features.dedupe import gen_identify_duplicates
+        pd = vd.importExternal('pandas')
+        src = self
+        vs = copy(self)
+        vs.name += suffix
+
+        @asyncthread
+        def _reload(self=vs):
+            keep = [i for i, (row, is_dupe) in enumerate(Progress(gen_identify_duplicates(src), gerund='deduplicating', total=src.nRows))
+                      if not is_dupe]
+            df = src.df.iloc[keep].reset_index(drop=True)
+            self.rows = DataFrameAdapter(df)
+            self._selectedMask = pd.Series(False, index=df.index)
+
+        vs.reload = _reload
+        return vs
+
     def addRow(self, row, index=None):
         self.addRows([row], index)
         vd.addUndo(self._deleteRows, index or self.nRows - 1)
@@ -668,6 +734,7 @@ PandasSheet.addCommand('gz"', 'dup-rows-deep', 'vs=PandasSheet(sheet.name, "deep
 
 vd.addGlobals({
     'PandasSheet': PandasSheet,
+    'DataFrameAdapter': DataFrameAdapter,   # random-rows builds one in its execstr
 })
 
 
@@ -1184,3 +1251,104 @@ def test_slide_row_carries_row_state(vd):
     assert list(vs.df['a']) == [2, 3, 1, 4]
     assert [r.a for r in vs.selectedRows] == [1]
     assert note.getValue(vs.rows[2]) == 'first'
+
+
+def test_edit_keeps_the_timezone(vd):
+    '''Editing a tz-aware datetime cell must keep the column tz-aware.
+
+    The edited value comes back from the date type naive.  pandas 2 quietly
+    turned the column into object for it, pandas 3 raises and setValue then
+    widened it to object: either way every cell lost its timezone.  A naive
+    value is read as wall time in the column's own timezone.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+    import datetime
+
+    df = pd.DataFrame({'t': pd.to_datetime(['2024-01-01 10:00', None]).tz_localize('Asia/Jakarta')})
+    vs = PandasSheet('t', source=df)
+    vd.sync(vs.reload())
+    col = vs.column('t')
+    vd.sync(col.setValues([vs.rows[0]], col.type('2024-01-02 03:00')))
+    assert str(vs.df['t'].dtype) == str(df['t'].dtype), vs.df['t'].dtype
+    assert vs.df['t'].iloc[0] == pd.Timestamp('2024-01-02 03:00', tz='Asia/Jakarta')
+
+    # an aware value in another zone is converted, not refused
+    vs.setValue(col, vs.rows[1], datetime.datetime(2024, 1, 3, tzinfo=datetime.timezone.utc))
+    assert str(vs.df['t'].dtype) == str(df['t'].dtype)
+    assert vs.df['t'].iloc[1] == pd.Timestamp('2024-01-03 07:00', tz='Asia/Jakarta')
+
+
+def test_random_rows_and_select_random(vd):
+    '''random-rows names DataFrameAdapter in its execstr, which was not a
+    global (NameError); select-random hands sheet.rows to random.sample,
+    which wants a Sequence.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+    import random
+
+    assert vd.getGlobals().get('DataFrameAdapter') is DataFrameAdapter
+
+    vs = PandasSheet('t', source=pd.DataFrame({'v': list('pqrs')}))
+    vd.sync(vs.reload())
+    picked = random.sample(vs.rows, 2)
+    vs.select(picked, progress=False)
+    assert sorted(r.v for r in vs.selectedRows) == sorted(r.v for r in picked)
+
+
+def test_paste_rows(vd):
+    '''y then p/P on a PandasSheet raised AttributeError: paste builds each
+    row with newRow() and setValue() before adding it, and setValue looked
+    the row up in the frame by row.name.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    vs = PandasSheet('t', source=pd.DataFrame({'n': [1, 2, 3], 'v': list('pqr')}))
+    vd.sync(vs.reload())
+    vs.copyRows([vs.rows[2]])
+    vd.sync(vs.paste_after(0))
+    # at the position PandasSheet.addRows inserts, as for the `a` command
+    assert list(vs.df.v) == list('rpqr'), list(vs.df.v)
+    assert list(vs.df.n) == [3, 1, 2, 3]
+    # added rows widen int to its nullable counterpart, as `a` does; not to float or object
+    assert vs.df.n.dtype.kind == 'i', vs.df.n.dtype
+
+
+def test_dedupe_rows(vd):
+    '''dedupe-rows copies the sheet and calls addRow on it per kept row;
+    on a PandasSheet that ran addRows against a frame that was not there.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    vs = PandasSheet('t', source=pd.DataFrame({'a': [1, 2, 1, 3], 'v': list('pqpr')}))
+    vd.sync(vs.reload())
+    dd = vs.dedupe_rows()
+    vd.sync(dd.ensureLoaded())
+    assert list(dd.df.v) == list('pqr')
+    assert list(dd.df.a) == [1, 2, 3]
+    assert list(vs.df.v) == list('pqpr'), 'the source sheet was changed'
+
+
+def test_expand_col(vd):
+    '''expand-col sampled rows as rows[:i] + rows[i+1:], and DataFrameAdapter
+    has no +.'''
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+
+    vs = PandasSheet('t', source=pd.DataFrame({'d': [{'x': 1}, {'x': 2, 'y': 3}, {'x': 4}]}))
+    vd.sync(vs.reload())
+    vs.cursorRowIndex = 1
+    rows = vs.getSampleRows()
+    assert sorted(r.d['x'] for r in rows) == [1, 2, 4]
+    assert rows[0].d['x'] == 2, 'the cursor row comes first'
+    vs.expandCols([vs.column('d')])
+    assert {'d.x', 'd.y'} <= {c.name for c in vs.columns}
